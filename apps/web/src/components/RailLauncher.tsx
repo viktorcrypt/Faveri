@@ -743,6 +743,7 @@ function GatewayConsole() {
   const [depositAmount, setDepositAmount] = useState("10");
   const [balances, setBalances] = useState(emptyGatewayBalances);
   const [isLoading, setIsLoading] = useState(false);
+  const [readState, setReadState] = useState<"idle" | "ready" | "unavailable">("idle");
   const depositValue = useMemo(() => {
     try {
       return parseUnits(depositAmount || "0", USDC_DECIMALS);
@@ -765,46 +766,61 @@ function GatewayConsole() {
             ? "Signing"
             : "Approve Gateway";
 
-  const refreshGateway = useCallback(async () => {
+  const refreshGateway = useCallback(async (showRecovery = false) => {
     if (!publicClient || !address || !gatewayAddress || !usdcAddress || !isArcTestnet(chainId)) {
       setBalances(emptyGatewayBalances);
+      setReadState("idle");
       return;
     }
 
     setIsLoading(true);
-    setError(undefined);
+    if (showRecovery) {
+      setError(undefined);
+    }
 
     try {
-      const [wallet, allowance, total, available, withdrawable, withdrawing, domain, tokenSupported] = await Promise.all([
-        publicClient.readContract({ address: usdcAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] }),
-        publicClient.readContract({ address: usdcAddress, abi: erc20Abi, functionName: "allowance", args: [address, gatewayAddress] }),
-        publicClient.readContract({ address: gatewayAddress, abi: gatewayWalletAbi, functionName: "totalBalance", args: [usdcAddress, address] }),
-        publicClient.readContract({ address: gatewayAddress, abi: gatewayWalletAbi, functionName: "availableBalance", args: [usdcAddress, address] }),
-        publicClient.readContract({ address: gatewayAddress, abi: gatewayWalletAbi, functionName: "withdrawableBalance", args: [usdcAddress, address] }),
-        publicClient.readContract({ address: gatewayAddress, abi: gatewayWalletAbi, functionName: "withdrawingBalance", args: [usdcAddress, address] }),
-        publicClient.readContract({ address: gatewayAddress, abi: gatewayWalletAbi, functionName: "domain" }),
-        publicClient.readContract({ address: gatewayAddress, abi: gatewayWalletAbi, functionName: "isTokenSupported", args: [usdcAddress] })
-      ]);
+      const [wallet, allowance, total, available, withdrawable, withdrawing, domain, tokenSupported] = await publicClient.multicall({
+        allowFailure: true,
+        contracts: [
+          { address: usdcAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] },
+          { address: usdcAddress, abi: erc20Abi, functionName: "allowance", args: [address, gatewayAddress] },
+          { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "totalBalance", args: [usdcAddress, address] },
+          { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "availableBalance", args: [usdcAddress, address] },
+          { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "withdrawableBalance", args: [usdcAddress, address] },
+          { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "withdrawingBalance", args: [usdcAddress, address] },
+          { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "domain" },
+          { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "isTokenSupported", args: [usdcAddress] }
+        ]
+      });
+
+      const results = [wallet, allowance, total, available, withdrawable, withdrawing, domain, tokenSupported];
+      if (results.some((result) => result.status === "failure")) {
+        throw new Error("Gateway multicall returned an incomplete result.");
+      }
 
       setBalances({
-        wallet: wallet as bigint,
-        allowance: allowance as bigint,
-        total: total as bigint,
-        available: available as bigint,
-        withdrawable: withdrawable as bigint,
-        withdrawing: withdrawing as bigint,
-        domain: Number(domain),
-        tokenSupported: Boolean(tokenSupported)
+        wallet: wallet.result as bigint,
+        allowance: allowance.result as bigint,
+        total: total.result as bigint,
+        available: available.result as bigint,
+        withdrawable: withdrawable.result as bigint,
+        withdrawing: withdrawing.result as bigint,
+        domain: Number(domain.result),
+        tokenSupported: Boolean(tokenSupported.result)
       });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not read Gateway balances.");
+      setReadState("ready");
+    } catch {
+      setReadState("unavailable");
+      if (showRecovery) {
+        setError("Gateway balances could not be refreshed. Your contract launch is unaffected; retry in a moment.");
+      }
     } finally {
       setIsLoading(false);
     }
   }, [address, chainId, gatewayAddress, publicClient, setError, usdcAddress]);
 
   useEffect(() => {
-    void refreshGateway();
+    void refreshGateway(false);
   }, [refreshGateway]);
 
   function validateGatewayAmount() {
@@ -853,7 +869,7 @@ function GatewayConsole() {
       args: [gatewayAddress, depositValue]
     });
 
-    await refreshGateway();
+    await refreshGateway(true);
   }
 
   async function depositToGateway() {
@@ -873,7 +889,7 @@ function GatewayConsole() {
       args: [usdcAddress, depositValue]
     });
 
-    await refreshGateway();
+    await refreshGateway(true);
   }
 
   return (
@@ -934,7 +950,12 @@ function GatewayConsole() {
             >
               Deposit to Gateway
             </button>
-            <button className="route-button-secondary h-12 px-5 bg-white/70" disabled={isLoading} onClick={refreshGateway} type="button">
+            <button
+              className="route-button-secondary h-12 bg-white/70 px-5"
+              disabled={isLoading}
+              onClick={() => void refreshGateway(true)}
+              type="button"
+            >
               Refresh
             </button>
           </div>
@@ -953,7 +974,20 @@ function GatewayConsole() {
             </div>
           )}
 
-          {error && <div className="mt-4 rounded-[18px] bg-red-500/10 p-4 text-sm text-red-800">{error}</div>}
+          {readState === "unavailable" && !error && (
+            <div className="mt-4 flex flex-col gap-2 rounded-[14px] bg-[#171714]/[0.05] px-4 py-3 text-sm text-[#5d625a] sm:flex-row sm:items-center sm:justify-between">
+              <span>Gateway balance check paused. Contract launches still work normally.</span>
+              <button className="font-semibold text-[#171714] underline" onClick={() => void refreshGateway(true)} type="button">
+                Try again
+              </button>
+            </div>
+          )}
+
+          {error && (
+            <div className="mt-4 rounded-[14px] bg-red-500/10 px-4 py-3 text-sm text-red-800">
+              {friendlyGatewayError(error)}
+            </div>
+          )}
 
           {hash && (
             <p className="mt-4 text-sm text-[#555a52]">
@@ -980,6 +1014,20 @@ function GatewayMetric({ label, value }: { label: string; value: string }) {
       <p className="mt-3 font-mono text-2xl tracking-[-0.035em] text-[#171714]">{value}</p>
     </div>
   );
+}
+
+function friendlyGatewayError(error: string) {
+  const normalized = error.toLowerCase();
+
+  if (normalized.includes("user rejected") || normalized.includes("user denied")) {
+    return "The wallet request was cancelled. Nothing was submitted.";
+  }
+
+  if (error.length > 240 || normalized.includes("rpc request failed") || normalized.includes("request limit reached")) {
+    return "Gateway could not complete the request. Check Arc Testnet and retry in a moment.";
+  }
+
+  return error;
 }
 
 function TemplateFields({

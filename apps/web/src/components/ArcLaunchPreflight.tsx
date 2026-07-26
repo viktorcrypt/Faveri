@@ -96,29 +96,81 @@ export function ArcLaunchPreflight({
     setLoadState("loading");
 
     try {
-      const [nativeBalance, walletUsdc, registryAllowance] = await Promise.all([
-        publicClient.getBalance({ address }),
-        publicClient.readContract({
-          address: usdcAddress,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [address]
-        }),
-        publicClient.readContract({
-          address: usdcAddress,
-          abi: erc20Abi,
-          functionName: "allowance",
-          args: [address, registryAddress]
-        })
-      ]);
+      const nativeBalance = await publicClient.getBalance({ address });
+      const next: PreflightSnapshot = { nativeBalance };
 
-      const next: PreflightSnapshot = {
-        nativeBalance,
-        walletUsdc: walletUsdc as bigint,
-        registryAllowance: registryAllowance as bigint
-      };
+      if (chainId === arcTestnet.id) {
+        if (gatewayAddress) {
+          const [walletUsdc, registryAllowance, gatewayTotal, gatewayAvailable, gatewayDomain, gatewaySupported] =
+            await publicClient.multicall({
+              allowFailure: true,
+              contracts: [
+                { address: usdcAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] },
+                { address: usdcAddress, abi: erc20Abi, functionName: "allowance", args: [address, registryAddress] },
+                { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "totalBalance", args: [usdcAddress, address] },
+                { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "availableBalance", args: [usdcAddress, address] },
+                { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "domain" },
+                { address: gatewayAddress, abi: gatewayWalletAbi, functionName: "isTokenSupported", args: [usdcAddress] }
+              ]
+            });
 
-      if (gatewayAddress) {
+          if (walletUsdc.status === "failure" || registryAllowance.status === "failure") {
+            throw new Error("Arc wallet multicall returned an incomplete result.");
+          }
+
+          next.walletUsdc = walletUsdc.result;
+          next.registryAllowance = registryAllowance.result;
+
+          if (
+            gatewayTotal.status === "failure" ||
+            gatewayAvailable.status === "failure" ||
+            gatewayDomain.status === "failure" ||
+            gatewaySupported.status === "failure"
+          ) {
+            next.gatewayError = "Gateway balance is temporarily unavailable. Launch can continue without it.";
+          } else {
+            next.gatewayTotal = gatewayTotal.result;
+            next.gatewayAvailable = gatewayAvailable.result;
+            next.gatewayDomain = Number(gatewayDomain.result);
+            next.gatewaySupported = Boolean(gatewaySupported.result);
+          }
+        } else {
+          const [walletUsdc, registryAllowance] = await publicClient.multicall({
+            allowFailure: true,
+            contracts: [
+              { address: usdcAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] },
+              { address: usdcAddress, abi: erc20Abi, functionName: "allowance", args: [address, registryAddress] }
+            ]
+          });
+
+          if (walletUsdc.status === "failure" || registryAllowance.status === "failure") {
+            throw new Error("Arc wallet multicall returned an incomplete result.");
+          }
+
+          next.walletUsdc = walletUsdc.result;
+          next.registryAllowance = registryAllowance.result;
+        }
+      } else {
+        const [walletUsdc, registryAllowance] = await Promise.all([
+          publicClient.readContract({
+            address: usdcAddress,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [address]
+          }),
+          publicClient.readContract({
+            address: usdcAddress,
+            abi: erc20Abi,
+            functionName: "allowance",
+            args: [address, registryAddress]
+          })
+        ]);
+
+        next.walletUsdc = walletUsdc as bigint;
+        next.registryAllowance = registryAllowance as bigint;
+      }
+
+      if (gatewayAddress && chainId !== arcTestnet.id) {
         try {
           const [gatewayTotal, gatewayAvailable, gatewayDomain, gatewaySupported] = await Promise.all([
             publicClient.readContract({
@@ -162,7 +214,7 @@ export function ArcLaunchPreflight({
       setReadError("Arc balances could not be read. Check the RPC connection, then retry.");
       setLoadState("error");
     }
-  }, [address, gatewayAddress, isConnected, onArcRoute, publicClient, registryAddress, setApprovalError, usdcAddress]);
+  }, [address, chainId, gatewayAddress, isConnected, onArcRoute, publicClient, registryAddress, setApprovalError, usdcAddress]);
 
   useEffect(() => {
     void refresh();

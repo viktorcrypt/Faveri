@@ -45,6 +45,11 @@ export const arcTestnet = defineChain({
   id: 5042002,
   name: "Arc Testnet",
   nativeCurrency: { decimals: 18, name: "USD Coin", symbol: "USDC" },
+  contracts: {
+    multicall3: {
+      address: "0xcA11bde05977b3631167028862bE2a173976CA11"
+    }
+  },
   rpcUrls: {
     default: { http: ["https://rpc.testnet.arc.network"] }
   },
