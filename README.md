@@ -41,8 +41,32 @@ It is built around USDC workflows:
 
 - launch a USDC Tip Jar for support, donations, and lightweight payments,
 - launch a USDC Mini Escrow for milestones and paid work,
+- run a launch preflight before signing,
+- receive a verifiable launch receipt after deployment,
 - approve and deposit USDC into Circle Gateway for optional settlement liquidity,
 - read aggregate public activity from onchain events and contract state.
+
+### Launch Preflight
+
+Before an Arc deployment, Faveri turns wallet and contract state into a short readiness check. The terminal shows the selected kit, Arc transaction balance, wallet USDC, registry allowance, and any available Gateway unified-balance signal.
+
+Critical checks must pass before Continue is enabled. For a USDC Mini Escrow, the user can approve the exact reward amount from the preflight when allowance is missing. Gateway remains visible as an optional settlement-liquidity route and is never presented as a requirement for contract deployment.
+
+The preflight handles disconnected wallets, wrong networks, missing configuration, RPC read failures, insufficient balances, pending approvals, and retry states without hiding the recovery action.
+
+### Launch Receipt
+
+After the deployment is confirmed, Faveri creates a Launch Receipt containing:
+
+- the selected contract kit,
+- deployed contract address,
+- deployment transaction hash,
+- direct ArcScan links,
+- USDC and Gateway steps actually used,
+- the generated contract-page link,
+- the confirmed block timestamp.
+
+The receipt makes a launch easy to verify and easy to continue. It does not claim that Gateway funded a deployment when the contract used wallet USDC directly.
 
 ### USDC Tip Jar
 
@@ -139,6 +163,8 @@ Faveri avoids fake onchain actions. The MVP supports real wallet transactions, r
 - Wallet connection with wagmi and viem.
 - Contract kit selection with polished visual cards.
 - Deployment forms for all supported templates.
+- Arc Launch Preflight with live balance, allowance, configuration, and route checks.
+- Arc Launch Receipt with transaction provenance and generated-page handoff.
 - Generated contract pages by address and template.
 - Owner actions from the generated contract page.
 - USDC approval and deposit flow for Gateway.
@@ -328,7 +354,7 @@ Near-term ideas:
 
 - Record and publish a focused Arc + USDC settlement demo.
 - Verify deployed contracts on Arc and Ink explorers.
-- Improve the contract pages with clearer post-launch guidance.
+- Improve generated contract pages with richer post-launch state guidance.
 - Add import-by-address for contracts launched from another browser or device.
 - Add richer aggregate analytics for follow-up actions after deployment.
 
@@ -338,6 +364,8 @@ USDC and settlement ideas:
 - Add an x402 / nanopayment demo connected to Faveri contract pages.
 - Expand Gateway usage from deposit visibility into a fuller settlement-liquidity workflow.
 - Add simple invoice-style pages backed by USDC Tip Jar or Escrow contracts.
+
+CCTP and x402 are roadmap items. They are not presented as implemented features in the current product.
 
 Builder-product ideas:
 

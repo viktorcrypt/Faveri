@@ -18,6 +18,11 @@ import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { decodeEventLog, isAddress, parseEther, parseUnits, zeroAddress, type Address, type Hash } from "viem";
 import { useAccount, useChainId, usePublicClient, useSwitchChain } from "wagmi";
+import {
+  ArcLaunchPreflight,
+  LaunchReceipt,
+  type ArcSettlementContext
+} from "@/components/ArcLaunchPreflight";
 import { TemplateArt, templateVisuals } from "@/components/TemplateArt";
 import { inkLauncherRegistryAbi } from "@/generated/contracts";
 import { arcTestnet, explorerLink, primaryInkChain } from "@/lib/chains";
@@ -37,9 +42,14 @@ import { useContractTx } from "@/lib/useContractTx";
 
 type SuccessState = {
   address: Address;
+  chainId: number;
+  context?: ArcSettlementContext;
   hash: Hash;
   template: TemplateSlug;
+  timestamp: number;
 };
+
+type LaunchStage = "configure" | "preflight" | "receipt";
 
 const initialForms = {
   tipjar: {
@@ -89,14 +99,17 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
   const router = useRouter();
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
+  const publicClient = usePublicClient();
   const { switchChainAsync } = useSwitchChain();
-  const registryAddress = getRegistryAddress(chainId);
-  const usdcAddress = resolveUSDCAddress(chainId);
+  const configurationChainId = mode === "arc" && chainId !== 31337 ? arcTestnet.id : chainId;
+  const registryAddress = getRegistryAddress(configurationChainId);
+  const usdcAddress = resolveUSDCAddress(configurationChainId);
   const { runTx, hash, error, isPending, setError } = useContractTx();
   const modeTemplates = useMemo(() => templatesForMode(mode), [mode]);
   const [selected, setSelected] = useState<TemplateSlug>(mode === "arc" ? "usdc-tipjar" : "tipjar");
   const [forms, setForms] = useState(initialForms);
   const [success, setSuccess] = useState<SuccessState>();
+  const [launchStage, setLaunchStage] = useState<LaunchStage>("configure");
   const [contractsVisible, setContractsVisible] = useState(false);
   const contractsRef = useRef<HTMLElement | null>(null);
 
@@ -107,12 +120,24 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
 
   const currentChainReady =
     mode === "ink" ? chainId === primaryInkChain.id || chainId === 763373 || chainId === 31337 : chainId === arcTestnet.id || chainId === 31337;
+  const arcRewardAmount = useMemo(() => {
+    if (selected !== "usdc-mini-escrow") {
+      return 0n;
+    }
+
+    try {
+      return parseUnits(forms["usdc-mini-escrow"].reward || "0", USDC_DECIMALS);
+    } catch {
+      return 0n;
+    }
+  }, [forms, selected]);
 
   useEffect(() => {
     const first = modeTemplates[0];
     if (first && !modeTemplates.some((template) => template.slug === selected)) {
       setSelected(first.slug);
       setSuccess(undefined);
+      setLaunchStage("configure");
       setError(undefined);
     }
   }, [modeTemplates, selected, setError]);
@@ -139,6 +164,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
   }, []);
 
   function updateForm(slug: TemplateSlug, patch: Record<string, string | boolean>) {
+    setSuccess(undefined);
     setForms((current) => ({
       ...current,
       [slug]: {
@@ -148,23 +174,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
     }));
   }
 
-  function validate() {
-    if (!isConnected || !address) {
-      return "Connect a wallet before deploying.";
-    }
-
-    if (!registryAddress) {
-      return registrySetupMessage(chainId);
-    }
-
-    if (!currentChainReady) {
-      return mode === "arc" ? "Switch to Arc Testnet before deploying Arc settlement templates." : "Switch to Ink before deploying Ink templates.";
-    }
-
-    if (isUSDCTemplate(selected) && !usdcAddress) {
-      return "Set NEXT_PUBLIC_USDC_ADDRESS_* before deploying USDC templates.";
-    }
-
+  function validateLaunchDetails() {
     if (selected === "guestbook" && Number(forms.guestbook.maxMessageLength) <= 0) {
       return "Guestbook max message length must be greater than zero.";
     }
@@ -185,6 +195,14 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
     }
 
     if (selected === "usdc-mini-escrow") {
+      try {
+        if (parseUnits(forms["usdc-mini-escrow"].reward || "0", USDC_DECIMALS) <= 0n) {
+          return "USDC Mini Escrow reward must be greater than zero.";
+        }
+      } catch {
+        return "USDC Mini Escrow reward must be a valid USDC amount with up to 6 decimals.";
+      }
+
       if (Number(forms["usdc-mini-escrow"].reward) <= 0) {
         return "USDC Mini Escrow reward must be greater than zero.";
       }
@@ -199,10 +217,50 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
       }
     }
 
+    if (selected === "usdc-tipjar") {
+      if (!forms["usdc-tipjar"].projectName.trim()) {
+        return "USDC Tip Jar needs a project name.";
+      }
+
+      try {
+        if (parseUnits(forms["usdc-tipjar"].minTip || "0", USDC_DECIMALS) < 0n) {
+          return "Minimum tip cannot be negative.";
+        }
+      } catch {
+        return "Minimum tip must be a valid USDC amount with up to 6 decimals.";
+      }
+    }
+
     return undefined;
   }
 
-  async function deploySelected() {
+  function validate() {
+    if (!isConnected || !address) {
+      return "Connect a wallet before deploying.";
+    }
+
+    if (!registryAddress) {
+      return registrySetupMessage(chainId);
+    }
+
+    if (!currentChainReady) {
+      return mode === "arc" ? "Switch to Arc Testnet before deploying Arc settlement templates." : "Switch to Ink before deploying Ink templates.";
+    }
+
+    if (isUSDCTemplate(selected) && !usdcAddress) {
+      return "Set NEXT_PUBLIC_USDC_ADDRESS_* before deploying USDC templates.";
+    }
+
+    return validateLaunchDetails();
+  }
+
+  function openPreflight() {
+    setSuccess(undefined);
+    setError(undefined);
+    setLaunchStage("preflight");
+  }
+
+  async function deploySelected(context?: ArcSettlementContext) {
     const validationError = validate();
     if (validationError) {
       setError(validationError);
@@ -276,13 +334,6 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
           BigInt(now + Math.floor(Number(form.deadlineHours) * 3600)),
           reward
         ];
-
-        await runTx({
-          address: usdcAddress as Address,
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [registryAddress, reward]
-        });
       }
 
       const result = await runTx({
@@ -316,7 +367,28 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
         return;
       }
 
-      setSuccess({ address: deployedContract, hash: result.hash, template: selected });
+      let timestamp = Math.floor(Date.now() / 1000);
+      try {
+        const block = await publicClient?.getBlock({ blockNumber: result.receipt.blockNumber });
+        if (block) {
+          timestamp = Number(block.timestamp);
+        }
+      } catch {
+        // The confirmed receipt still provides a valid launch record if the timestamp read fails.
+      }
+
+      setSuccess({
+        address: deployedContract,
+        chainId,
+        context,
+        hash: result.hash,
+        template: selected,
+        timestamp
+      });
+
+      if (mode === "arc") {
+        setLaunchStage("receipt");
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Deployment failed.");
     }
@@ -411,6 +483,8 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
                   onClick={() => {
                     setSelected(template.slug);
                     setSuccess(undefined);
+                    setLaunchStage("configure");
+                    setError(undefined);
                   }}
                   style={{ "--index": index } as CSSProperties}
                   type="button"
@@ -451,6 +525,32 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
           </div>
 
           <div className="grid gap-5">
+            {mode === "arc" && launchStage === "preflight" ? (
+              <ArcLaunchPreflight
+                formError={validateLaunchDetails()}
+                isLaunching={isPending}
+                kit={selectedTemplate}
+                launchError={error}
+                onBack={() => {
+                  setError(undefined);
+                  setLaunchStage("configure");
+                }}
+                onContinue={deploySelected}
+                registryAddress={registryAddress}
+                rewardAmount={arcRewardAmount}
+                usdcAddress={usdcAddress}
+              />
+            ) : mode === "arc" && launchStage === "receipt" && success?.context ? (
+              <LaunchReceipt
+                address={success.address}
+                chainId={success.chainId}
+                context={success.context}
+                hash={success.hash}
+                kit={selectedTemplate}
+                timestamp={success.timestamp}
+              />
+            ) : (
+              <>
             <div className="rounded-[28px] bg-white/[0.88] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur">
               <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                 <div>
@@ -511,7 +611,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
               </div>
             )}
 
-            {hash && (
+            {mode === "ink" && hash && (
               <div className="rounded-[18px] bg-white/70 p-4 text-sm leading-6 text-[#555a52] shadow-[inset_0_1px_0_rgba(255,255,255,0.86)]">
                 <Clock className="mb-2 h-4 w-4 text-[#171714]" aria-hidden="true" />
                 Transaction:{" "}
@@ -525,7 +625,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
               </div>
             )}
 
-            {success && (
+            {mode === "ink" && success && (
               <div className="rounded-[24px] bg-[#dcefd9] p-5 text-[#171714] shadow-[inset_0_1px_0_rgba(255,255,255,0.72)]">
                 <div className="flex items-start gap-3">
                   <CheckCircle2 className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
@@ -561,17 +661,29 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
             <div className="flex flex-col gap-3 rounded-[24px] bg-white/72 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.86)] backdrop-blur sm:flex-row sm:items-center sm:justify-between">
               <button
                 className="route-button-primary px-5 py-3"
-                disabled={isPending || !isConnected || !registryAddress || !currentChainReady}
-                onClick={deploySelected}
+                disabled={
+                  isPending ||
+                  (mode === "ink" && (!isConnected || !registryAddress || !currentChainReady))
+                }
+                onClick={() => {
+                  if (mode === "arc") {
+                    openPreflight();
+                    return;
+                  }
+
+                  void deploySelected();
+                }}
                 type="button"
               >
                 <Bolt className="h-4 w-4" aria-hidden="true" />
-                {isPending ? "Waiting for signature" : mode === "arc" ? "Deploy on Arc" : "Deploy on Ink"}
+                {isPending ? "Waiting for signature" : mode === "arc" ? "Review launch" : "Deploy on Ink"}
               </button>
               <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#777c73]">
                 {registryAddress ? `Registry ${shortAddress(registryAddress)}` : "Registry not configured"}
               </span>
             </div>
+              </>
+            )}
           </div>
         </section>
 
