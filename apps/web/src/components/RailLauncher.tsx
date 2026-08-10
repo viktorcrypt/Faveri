@@ -23,6 +23,7 @@ import {
   LaunchReceipt,
   type ArcSettlementContext
 } from "@/components/ArcLaunchPreflight";
+import { ConnectWallet } from "@/components/ConnectWallet";
 import { TemplateArt, templateVisuals } from "@/components/TemplateArt";
 import { inkLauncherRegistryAbi } from "@/generated/contracts";
 import { arcTestnet, explorerLink, primaryInkChain } from "@/lib/chains";
@@ -45,6 +46,7 @@ type SuccessState = {
   chainId: number;
   context?: ArcSettlementContext;
   hash: Hash;
+  owner: Address;
   template: TemplateSlug;
   timestamp: number;
 };
@@ -120,6 +122,20 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
 
   const currentChainReady =
     mode === "ink" ? chainId === primaryInkChain.id || chainId === 763373 || chainId === 31337 : chainId === arcTestnet.id || chainId === 31337;
+  const routeSteps =
+    mode === "arc"
+      ? [
+          { title: "Choose kit", copy: "Pick a focused USDC contract." },
+          { title: "Preflight", copy: "Check wallet, balances, and allowance." },
+          { title: "Deploy", copy: "Sign the launch from your wallet." },
+          { title: "Receipt", copy: "Verify the result on ArcScan." },
+          { title: "Manage", copy: "Continue from the contract page." }
+        ]
+      : [
+          { title: "Choose", copy: "Pick a builder contract kit." },
+          { title: "Configure", copy: "Set only the fields that matter." },
+          { title: "Own", copy: "Sign from your wallet and manage it." }
+        ];
   const arcRewardAmount = useMemo(() => {
     if (selected !== "usdc-mini-escrow") {
       return 0n;
@@ -267,7 +283,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
       return;
     }
 
-    if (!registryAddress) {
+    if (!registryAddress || !address) {
       return;
     }
 
@@ -382,6 +398,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
         chainId,
         context,
         hash: result.hash,
+        owner: address,
         template: selected,
         timestamp
       });
@@ -390,7 +407,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
         setLaunchStage("receipt");
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Deployment failed.");
+      setError(friendlyLaunchError(caught));
     }
   }
 
@@ -404,28 +421,28 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
             <div className="reveal-in space-y-6 [--index:0]">
               <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#555a52] transition hover:text-[#171714]" href="/">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Back to rail selector
+                Back to Faveri
               </Link>
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#687064]">
                   {mode === "arc" ? "Arc rail / USDC settlement" : "Ink rail / contract launch"}
                 </p>
                 <h1 className="mt-4 max-w-[12ch] text-[clamp(3rem,7vw,7rem)] font-semibold leading-[0.89] tracking-[-0.065em] text-[#171714]">
-                  {mode === "arc" ? "Stablecoin routes for real work." : "Builder contracts without ceremony."}
+                  {mode === "arc" ? "Launch USDC contracts with confidence." : "Builder contracts without ceremony."}
                 </h1>
               </div>
               <p className="max-w-[54ch] text-base leading-7 text-[#555a52] md:text-lg">
                 {mode === "arc"
-                  ? "Deploy USDC-native templates on Arc, fund Gateway liquidity, and keep settlement control in the creator wallet."
+                  ? "On Arc, Faveri turns USDC contract deployment into a guided flow from preflight to launch receipt and post-launch management."
                   : "Choose a contract kit, tune the parameters, sign once, and launch a user-owned contract on Ink."}
               </p>
               <div className="flex flex-wrap gap-3">
                 <a className="route-button-primary" href="#contracts">
-                  Select contract
+                  Choose a kit
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </a>
                 <Link className="route-button-secondary" href={mode === "arc" ? "/ink" : "/arc"}>
-                  Switch to {mode === "arc" ? "Ink" : "Arc"} rail
+                  {mode === "arc" ? "View Ink" : "Switch to Arc"}
                 </Link>
               </div>
             </div>
@@ -433,10 +450,10 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
             <div className="route-map reveal-in relative min-h-[390px] overflow-hidden rounded-[30px] p-5 [--index:1]">
               <div className="route-map-track" aria-hidden="true" />
               <div className="relative flex h-full min-h-[350px] flex-col justify-between">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <RouteStep index="01" title="Choose" copy={mode === "arc" ? "Pick a USDC module." : "Pick a builder kit."} />
-                  <RouteStep index="02" title="Tune" copy="Set only the fields that matter." />
-                  <RouteStep index="03" title="Own" copy="Sign from your wallet and manage it." />
+                <div className={`grid gap-2 ${mode === "arc" ? "grid-cols-2 sm:grid-cols-5" : "sm:grid-cols-3"}`}>
+                  {routeSteps.map((step, index) => (
+                    <RouteStep copy={step.copy} index={`0${index + 1}`} key={step.title} title={step.title} />
+                  ))}
                 </div>
                 <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
                   <div>
@@ -446,7 +463,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
                     </p>
                   </div>
                   <div className="rounded-full bg-[#171714] px-4 py-3 font-mono text-xs uppercase tracking-[0.14em] text-[#f8f6ef]">
-                    {!isConnected ? "connect wallet" : currentChainReady ? "wallet on route" : "switch needed"}
+                    {!isConnected ? "no wallet needed yet" : currentChainReady ? "wallet on route" : "switch needed"}
                   </div>
                 </div>
               </div>
@@ -459,12 +476,12 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#777c73]">Contract kits</p>
               <h2 className="mt-2 max-w-3xl text-4xl font-semibold leading-[0.96] tracking-[-0.05em] text-[#171714] md:text-6xl">
-                {mode === "arc" ? "Pick a settlement module." : "Pick the primitive for this launch."}
+                {mode === "arc" ? "Choose your USDC kit." : "Pick the primitive for this launch."}
               </h2>
             </div>
             <p className="max-w-[38ch] text-sm leading-6 text-[#5d625a]">
               {mode === "arc"
-                ? "Arc focuses the surface on USDC flows and Gateway funding."
+                ? "Two focused kits, one guided path from readiness checks to post-launch management."
                 : "Ink keeps the core builder templates clean, owner-first, and direct."}
             </p>
           </div>
@@ -547,6 +564,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
                 context={success.context}
                 hash={success.hash}
                 kit={selectedTemplate}
+                owner={success.owner}
                 timestamp={success.timestamp}
               />
             ) : (
@@ -573,7 +591,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
                 Faveri will create a fresh {selectedTemplate.contractName} for your wallet with the settings below.
               </p>
               <dl className="mt-5 space-y-3 text-sm">
-                <PreviewRow label="Owner wallet" value={address ? shortAddress(address) : "Connect wallet"} inverted />
+                <PreviewRow label="Owner wallet" value={address ? shortAddress(address) : "Your signing wallet"} inverted />
                 <PreviewRow label="Contract kit" value={selectedTemplate.title} inverted />
                 <PreviewRow label="Asset" value={selectedTemplate.currency} inverted />
                 <PreviewRow label="After launch" value={launchOutcomes[selected]} inverted />
@@ -592,7 +610,7 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
               </InlineWarning>
             )}
 
-            {!currentChainReady && (
+            {!currentChainReady && isConnected && (
               <InlineWarning>
                 <span>{mode === "arc" ? "Switch to Arc Testnet for this route." : "Switch to Ink for this route."}</span>
                 <button
@@ -659,27 +677,32 @@ export function RailLauncher({ mode }: { mode: LauncherMode }) {
             )}
 
             <div className="flex flex-col gap-3 rounded-[24px] bg-white/72 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.86)] backdrop-blur sm:flex-row sm:items-center sm:justify-between">
-              <button
-                className="route-button-primary px-5 py-3"
-                disabled={
-                  isPending ||
-                  (mode === "ink" && (!isConnected || !registryAddress || !currentChainReady))
-                }
-                onClick={() => {
-                  if (mode === "arc") {
-                    openPreflight();
-                    return;
-                  }
+              {mode === "ink" && !isConnected ? (
+                <ConnectWallet label="Connect to deploy" variant="action" />
+              ) : (
+                <button
+                  className="route-button-primary px-5 py-3"
+                  disabled={isPending || (mode === "ink" && (!registryAddress || !currentChainReady))}
+                  onClick={() => {
+                    if (mode === "arc") {
+                      openPreflight();
+                      return;
+                    }
 
-                  void deploySelected();
-                }}
-                type="button"
-              >
-                <Bolt className="h-4 w-4" aria-hidden="true" />
-                {isPending ? "Waiting for signature" : mode === "arc" ? "Review launch" : "Deploy on Ink"}
-              </button>
+                    void deploySelected();
+                  }}
+                  type="button"
+                >
+                  <Bolt className="h-4 w-4" aria-hidden="true" />
+                  {isPending ? "Waiting for signature" : mode === "arc" ? "Review launch" : "Deploy on Ink"}
+                </button>
+              )}
               <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#777c73]">
-                {registryAddress ? `Registry ${shortAddress(registryAddress)}` : "Registry not configured"}
+                {mode === "arc" && !isConnected
+                  ? "Review the complete route before connecting"
+                  : registryAddress
+                    ? `Registry ${shortAddress(registryAddress)}`
+                    : "Registry not configured"}
               </span>
             </div>
               </>
@@ -737,8 +760,8 @@ function GatewayConsole() {
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { switchChainAsync } = useSwitchChain();
-  const gatewayAddress = resolveGatewayWalletAddress(chainId);
-  const usdcAddress = resolveUSDCAddress(chainId);
+  const gatewayAddress = resolveGatewayWalletAddress(isArcTestnet(chainId) ? chainId : arcTestnet.id);
+  const usdcAddress = resolveUSDCAddress(isArcTestnet(chainId) ? chainId : arcTestnet.id);
   const { runTx, hash, error, isPending, setError } = useContractTx();
   const [depositAmount, setDepositAmount] = useState("10");
   const [balances, setBalances] = useState(emptyGatewayBalances);
@@ -895,13 +918,13 @@ function GatewayConsole() {
   return (
     <section className="gateway-panel grid gap-6 rounded-[34px] p-5 md:p-6 lg:grid-cols-[0.78fr_1.22fr]">
       <div>
-        <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#777c73]">Circle Gateway</p>
-        <h2 className="mt-3 max-w-[10ch] text-5xl font-semibold leading-[0.94] tracking-[-0.055em] text-[#171714]">
-          Fund settlement liquidity.
+        <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#777c73]">Optional Circle Gateway route</p>
+        <h2 className="mt-3 max-w-[11ch] text-5xl font-semibold leading-[0.94] tracking-[-0.055em] text-[#171714]">
+          Add settlement liquidity when needed.
         </h2>
         <p className="mt-5 max-w-[48ch] text-sm leading-6 text-[#5d625a]">
-          Deposit Arc USDC into Gateway, then read unified balance signals directly from the wallet contract.
-          This is optional settlement infrastructure and is not required before launching a template.
+          Approve and deposit Arc USDC into Gateway, then read unified balance signals from its wallet contract.
+          This optional route is separate from contract launch and does not fund Tip Jar or Escrow deployment.
         </p>
         <div className="mt-5 space-y-2 font-mono text-xs text-[#777c73]">
           <p>USDC {usdcAddress ? shortAddress(usdcAddress) : "not configured"}</p>
@@ -1028,6 +1051,26 @@ function friendlyGatewayError(error: string) {
   }
 
   return error;
+}
+
+function friendlyLaunchError(caught: unknown) {
+  const message = caught instanceof Error ? caught.message : "Deployment failed.";
+  const normalized = message.toLowerCase();
+
+  if (normalized.includes("user rejected") || normalized.includes("user denied")) {
+    return "The wallet request was cancelled. No contract was deployed; retry when ready.";
+  }
+
+  if (
+    message.length > 240 ||
+    normalized.includes("rpc request failed") ||
+    normalized.includes("request limit reached") ||
+    normalized.includes("failed to fetch")
+  ) {
+    return "Arc could not confirm the launch request. Check the network connection, then retry from preflight.";
+  }
+
+  return message;
 }
 
 function TemplateFields({

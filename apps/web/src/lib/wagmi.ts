@@ -15,7 +15,7 @@ const connectors = [
           metadata: {
             name: "Faveri",
             description: "Deploy user-owned contracts and stablecoin settlement flows.",
-            url: "https://localhost",
+            url: "https://faveri-web.vercel.app",
             icons: []
           }
         })

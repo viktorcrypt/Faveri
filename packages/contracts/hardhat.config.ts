@@ -7,11 +7,15 @@ loadEnv({ path: ".env" });
 
 const privateKey = process.env.PRIVATE_KEY;
 const inkMainnetRpcUrl =
+  process.env.INK_MAINNET_VERIFICATION_RPC_URL ??
   process.env.INK_MAINNET_RPC_URL ?? "https://rpc-gel.inkonchain.com";
 const inkSepoliaRpcUrl =
   process.env.INK_SEPOLIA_RPC_URL ?? "https://rpc-gel-sepolia.inkonchain.com";
 const arcTestnetRpcUrl =
-  process.env.ARC_TESTNET_RPC_URL ?? "https://rpc.testnet.arc.network";
+  process.env.ARC_TESTNET_VERIFICATION_RPC_URL ??
+  process.env.ARC_TESTNET_RPC_URL ??
+  "https://rpc.testnet.arc.network";
+const arcTestnetChainId = Number(process.env.ARC_TESTNET_CHAIN_ID ?? "5042002");
 
 const accounts = privateKey ? [privateKey] : [];
 
@@ -22,7 +26,8 @@ const config: HardhatUserConfig = {
       optimizer: {
         enabled: true,
         runs: 20
-      }
+      },
+      evmVersion: "paris"
     }
   },
   paths: {
@@ -51,9 +56,45 @@ const config: HardhatUserConfig = {
     },
     arcTestnet: {
       url: arcTestnetRpcUrl,
-      chainId: 5042002,
+      chainId: arcTestnetChainId,
       accounts
     }
+  },
+  etherscan: {
+    apiKey: {
+      arcTestnet: "blockscout",
+      inkMainnet: "blockscout",
+      inkSepolia: "blockscout"
+    },
+    customChains: [
+      {
+        network: "arcTestnet",
+        chainId: 5042002,
+        urls: {
+          apiURL: "https://testnet.arcscan.app/api",
+          browserURL: "https://testnet.arcscan.app"
+        }
+      },
+      {
+        network: "inkMainnet",
+        chainId: 57073,
+        urls: {
+          apiURL: "https://explorer.inkonchain.com/api",
+          browserURL: "https://explorer.inkonchain.com"
+        }
+      },
+      {
+        network: "inkSepolia",
+        chainId: 763373,
+        urls: {
+          apiURL: "https://explorer-sepolia.inkonchain.com/api",
+          browserURL: "https://explorer-sepolia.inkonchain.com"
+        }
+      }
+    ]
+  },
+  sourcify: {
+    enabled: false
   }
 };
 

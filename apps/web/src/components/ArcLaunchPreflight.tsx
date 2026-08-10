@@ -25,6 +25,7 @@ import {
 import { formatToken, shortAddress } from "@/lib/format";
 import type { TemplateInfo, TemplateSlug } from "@/lib/templates";
 import { useContractTx } from "@/lib/useContractTx";
+import { ConnectWallet } from "@/components/ConnectWallet";
 
 type LoadState = "idle" | "loading" | "ready" | "error";
 
@@ -348,6 +349,7 @@ export function ArcLaunchPreflight({
         : loadState === "loading"
           ? "Reading unified balance"
           : "No confirmed balance";
+  const disconnectedValue = "Connect to check";
 
   return (
     <section className="launch-preflight overflow-hidden rounded-[28px] bg-[#151714] text-[#f8f6ef]">
@@ -378,20 +380,22 @@ export function ArcLaunchPreflight({
         <PreflightMetric
           label="Arc wallet balance"
           loading={loadState === "loading"}
-          value={snapshot.nativeBalance === undefined ? "Not read" : `${formatToken(snapshot.nativeBalance, 18)} ${nativeSymbol}`}
+          value={!isConnected ? disconnectedValue : snapshot.nativeBalance === undefined ? "Not read" : `${formatToken(snapshot.nativeBalance, 18)} ${nativeSymbol}`}
         />
         <PreflightMetric
           label="USDC token balance"
           loading={loadState === "loading"}
-          value={snapshot.walletUsdc === undefined ? "Not read" : `${formatToken(snapshot.walletUsdc, USDC_DECIMALS)} USDC`}
+          value={!isConnected ? disconnectedValue : snapshot.walletUsdc === undefined ? "Not read" : `${formatToken(snapshot.walletUsdc, USDC_DECIMALS)} USDC`}
         />
-        <PreflightMetric label="Gateway / unified" loading={loadState === "loading"} value={gatewayStatus} />
+        <PreflightMetric label="Gateway / unified" loading={loadState === "loading"} value={!isConnected ? disconnectedValue : gatewayStatus} />
         <PreflightMetric
           label="Registry allowance"
           loading={loadState === "loading"}
           value={
             isEscrow
-              ? snapshot.registryAllowance === undefined
+              ? !isConnected
+                ? disconnectedValue
+                : snapshot.registryAllowance === undefined
                 ? "Not read"
                 : `${formatToken(snapshot.registryAllowance, USDC_DECIMALS)} USDC`
               : "Not required"
@@ -413,11 +417,20 @@ export function ArcLaunchPreflight({
               Retry checks
             </button>
           </div>
-          <div className="mt-3 divide-y divide-white/10">
-            {criticalChecks.map((check) => (
-              <CheckRow key={check.label} {...check} loading={loadState === "loading"} />
-            ))}
-          </div>
+          {isConnected ? (
+            <div className="mt-3 divide-y divide-white/10">
+              {criticalChecks.map((check) => (
+                <CheckRow key={check.label} {...check} loading={loadState === "loading"} />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-3 divide-y divide-white/10">
+              <NeutralCheck label="Network and transaction balance" detail="Confirm Arc Testnet and enough balance for the deployment transaction." />
+              <NeutralCheck label="USDC balance" detail={isEscrow ? "Confirm the wallet can cover the configured escrow reward." : "Tip Jar launch does not move USDC."} />
+              <NeutralCheck label="Allowance" detail={isEscrow ? "Request only the exact reward allowance if it is missing." : "No allowance is required to launch a Tip Jar."} />
+              <NeutralCheck label="Gateway signal" detail="Read unified balance when available. Gateway remains optional for this launch." />
+            </div>
+          )}
         </div>
 
         <div>
@@ -471,9 +484,16 @@ export function ArcLaunchPreflight({
 
       <div className="flex flex-col gap-3 border-t border-white/10 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p className="text-xs leading-5 text-white/58">
-          {criticalChecksPass ? "Route clear. The next signature deploys the contract." : "Resolve the marked checks to continue."}
+          {!isConnected
+            ? "Nothing has been requested from your wallet yet. Connect now to run the final live checks."
+            : launchError
+            ? "The last attempt did not complete. Review the message and retry when ready."
+            : criticalChecksPass
+              ? "Route clear. The next signature deploys the contract."
+              : "Resolve the marked checks to continue."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
+          {!isConnected && <ConnectWallet label="Connect for final checks" variant="preflight" />}
           {canApprove && (
             <button
               className="route-button-secondary bg-white text-[#171714]"
@@ -489,6 +509,7 @@ export function ArcLaunchPreflight({
             className="route-button-primary bg-[#d8f0d4] px-5 text-[#162018] hover:bg-[#e4f6e1]"
             disabled={!criticalChecksPass || isLaunching || isApproving}
             onClick={continueLaunch}
+            hidden={!isConnected}
             type="button"
           >
             {isLaunching ? (
@@ -499,13 +520,25 @@ export function ArcLaunchPreflight({
             ) : (
               <>
                 <Check className="h-4 w-4" aria-hidden="true" />
-                Continue to launch
+                {launchError ? "Retry launch" : "Continue to launch"}
               </>
             )}
           </button>
         </div>
       </div>
     </section>
+  );
+}
+
+function NeutralCheck({ detail, label }: { detail: string; label: string }) {
+  return (
+    <div className="flex gap-3 py-3 first:pt-0 last:pb-0">
+      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#b7d8b8]" aria-hidden="true" />
+      <div>
+        <p className="text-sm font-medium text-white">{label}</p>
+        <p className="mt-1 text-xs leading-5 text-white/52">{detail}</p>
+      </div>
+    </div>
   );
 }
 
@@ -545,13 +578,15 @@ type LaunchReceiptProps = {
   context: ArcSettlementContext;
   hash: Hash;
   kit: TemplateInfo;
+  owner: Address;
   timestamp: number;
 };
 
-export function LaunchReceipt({ address, chainId, context, hash, kit, timestamp }: LaunchReceiptProps) {
+export function LaunchReceipt({ address, chainId, context, hash, kit, owner, timestamp }: LaunchReceiptProps) {
   const contractPage = `/contract/${address}?template=${kit.slug}`;
   const transactionUrl = explorerLink(chainId, hash, "tx");
   const contractUrl = explorerLink(chainId, address);
+  const chainName = chainId === arcTestnet.id ? "Arc Testnet" : chainId === 31337 ? "Local Hardhat" : `Chain ${chainId}`;
 
   return (
     <section className="launch-receipt overflow-hidden rounded-[28px] bg-[#e2f0df] text-[#171714]">
@@ -561,15 +596,22 @@ export function LaunchReceipt({ address, chainId, context, hash, kit, timestamp 
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             Launch receipt
           </div>
-          <h3 className="mt-3 max-w-[12ch] text-4xl font-semibold leading-none tracking-[-0.035em]">Contract is on the Arc rail.</h3>
+          <h3 className="mt-3 max-w-[12ch] text-4xl font-semibold leading-none tracking-[-0.035em]">Launch confirmed on Arc.</h3>
         </div>
-        <span className="w-fit rounded-full bg-[#171714] px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white">
-          Confirmed
-        </span>
+        <div className="flex flex-wrap gap-2 sm:justify-end">
+          <span className="w-fit rounded-full bg-white/65 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#31593e]">
+            User-owned
+          </span>
+          <span className="w-fit rounded-full bg-[#171714] px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white">
+            Confirmed
+          </span>
+        </div>
       </div>
 
       <dl className="divide-y divide-[#171714]/10 px-5 sm:px-6">
         <ReceiptRow label="Kit" value={kit.title} />
+        <ReceiptRow label="Chain" value={chainName} />
+        <ReceiptRow label="Owner / deployer" value={owner} mono />
         <ReceiptRow label="Contract" value={address} mono link={contractUrl} />
         <ReceiptRow label="Deployment transaction" value={hash} mono link={transactionUrl} />
         <ReceiptRow label="Settlement route" value={context.settlementRoute} />

@@ -1,17 +1,26 @@
 # Faveri
 
-Faveri is a launch terminal for simple user-owned onchain contracts and USDC settlement flows.
+Faveri is a launch terminal for user-owned onchain contracts. Choose a contract kit, pass launch preflight, deploy, and manage it from a generated contract page.
 
-The product goal is to make useful smart contracts feel like a normal product workflow: choose a route, pick a contract kit, fill in a few fields, sign from a wallet, and manage the launched contract from a clean generated page.
+On Arc, Faveri turns USDC contract deployment into a guided product flow - from preflight to launch receipt and post-launch management.
 
 Faveri currently has two rails:
 
-- **Ink rail** for user-owned builder contracts, public goods, creator tools, and lightweight onchain experiments.
 - **Arc rail** for USDC payments, escrow, Gateway liquidity, and settlement activity.
+- **Ink rail** for user-owned builder contracts, public goods, creator tools, and lightweight onchain experiments.
 
 The long-term idea is not to become another contract wizard with too many knobs. Faveri should feel like a reliable launch terminal for real work: less deployment friction, clearer ownership, better payment flows, and public activity signals that show what builders are actually using.
 
-The Ink rail is live on Ink Mainnet. The Arc rail extends the same product idea into USDC settlement workflows.
+Arc is the primary settlement workflow. Ink Mainnet demonstrates that the same launch-terminal model already works across a broader set of user-owned contract kits.
+
+## Live Product
+
+- Production app: [faveri-web.vercel.app](https://faveri-web.vercel.app)
+- Arc launch terminal: [faveri-web.vercel.app/arc](https://faveri-web.vercel.app/arc)
+- Aggregate onchain analytics: [faveri-web.vercel.app/analytics](https://faveri-web.vercel.app/analytics)
+- GitHub repository: [viktorcrypt/Faveri](https://github.com/viktorcrypt/Faveri)
+- Verified Arc Testnet Registry: [ArcScan](https://testnet.arcscan.app/address/0xDb5C8D18c67C5d4E00563E82150E1FD9E9ae8b9D#code)
+- Verified Ink Mainnet Registry: [Ink Explorer](https://explorer.inkonchain.com/address/0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9#code)
 
 ## Why Faveri Exists
 
@@ -101,6 +110,11 @@ Current Arc configuration:
 - Arc USDC: `0x3600000000000000000000000000000000000000`
 - GatewayWallet: `0x0077777d7EBA4688BDeF3E311b846F25870A19B9`
 
+Current Arc Testnet deployment:
+
+- Registry: `0xDb5C8D18c67C5d4E00563E82150E1FD9E9ae8b9D`
+- Verified source and ABI: [ArcScan](https://testnet.arcscan.app/address/0xDb5C8D18c67C5d4E00563E82150E1FD9E9ae8b9D#code)
+
 ## Ink Rail
 
 The Ink rail focuses on simple user-owned builder contracts:
@@ -122,7 +136,7 @@ Supported Ink networks:
 Current Ink Mainnet deployment:
 
 - Registry: `0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9`
-- Explorer: `https://explorer.inkonchain.com/address/0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9`
+- Verified source and ABI: [Ink Explorer](https://explorer.inkonchain.com/address/0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9#code)
 
 Current Ink Mainnet registry signals as of June 26, 2026:
 
@@ -308,19 +322,21 @@ Recommended settings:
 - Build command: `pnpm build`
 - Output directory: default Next.js output
 
-Required public variables for the current live Arc flow:
+Production public variables:
 
 ```bash
 NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID=
 NEXT_PUBLIC_REGISTRY_ADDRESS_ARC_TESTNET=0xDb5C8D18c67C5d4E00563E82150E1FD9E9ae8b9D
 NEXT_PUBLIC_USDC_ADDRESS_ARC_TESTNET=0x3600000000000000000000000000000000000000
 NEXT_PUBLIC_GATEWAY_WALLET_ADDRESS_ARC_TESTNET=0x0077777d7EBA4688BDeF3E311b846F25870A19B9
+NEXT_PUBLIC_REGISTRY_ADDRESS_INK_MAINNET=0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9
 ```
 
-Add Ink variables as needed:
+`NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is required to offer WalletConnect in browsers without an injected wallet. The deployed Registry file and known Arc USDC/Gateway addresses provide safe public fallbacks, but setting the explicit addresses in Vercel keeps production configuration auditable.
+
+Ink Sepolia remains optional:
 
 ```bash
-NEXT_PUBLIC_REGISTRY_ADDRESS_INK_MAINNET=
 NEXT_PUBLIC_REGISTRY_ADDRESS_INK_SEPOLIA=
 ```
 
@@ -352,8 +368,7 @@ Do not add `PRIVATE_KEY` to Vercel.
 
 Near-term ideas:
 
-- Record and publish a focused Arc + USDC settlement demo.
-- Verify deployed contracts on Arc and Ink explorers.
+- Keep new infrastructure deployments verified on Arc and Ink explorers.
 - Improve generated contract pages with richer post-launch state guidance.
 - Add import-by-address for contracts launched from another browser or device.
 - Add richer aggregate analytics for follow-up actions after deployment.
@@ -361,7 +376,7 @@ Near-term ideas:
 USDC and settlement ideas:
 
 - Add a CCTP funding route into Arc.
-- Add an x402 / nanopayment demo connected to Faveri contract pages.
+- Add an x402 / nanopayment flow connected to Faveri contract pages.
 - Expand Gateway usage from deposit visibility into a fuller settlement-liquidity workflow.
 - Add simple invoice-style pages backed by USDC Tip Jar or Escrow contracts.
 

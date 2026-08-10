@@ -54,6 +54,17 @@ export function DashboardClient() {
 
   const routes: RouteAnalytics[] = [
     {
+      mode: "arc",
+      eyebrow: "Arc rail",
+      name: "Arc Testnet",
+      chainName: "Arc",
+      copy: "USDC contract launches, escrow settlement, and optional Gateway liquidity signals.",
+      accent: "rgba(91, 142, 151, 0.24)",
+      metrics: arcMetrics,
+      activity: arcActivity,
+      templates: arcTemplates
+    },
+    {
       mode: "ink",
       eyebrow: "Ink rail",
       name: "Ink Mainnet",
@@ -63,17 +74,6 @@ export function DashboardClient() {
       metrics: inkMetrics,
       activity: inkActivity,
       templates: inkTemplates
-    },
-    {
-      mode: "arc",
-      eyebrow: "Arc rail",
-      name: "Arc Testnet",
-      chainName: "Arc",
-      copy: "USDC-native launch flow, escrow settlement, and Gateway funding signals.",
-      accent: "rgba(91, 142, 151, 0.24)",
-      metrics: arcMetrics,
-      activity: arcActivity,
-      templates: arcTemplates
     }
   ];
 
@@ -102,28 +102,32 @@ export function DashboardClient() {
         <div className="relative grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-end">
           <div className="space-y-6">
             <p className="inline-flex rounded-full bg-[#171714] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-[#f8f6ef]">
-              Onchain analytics
+              Arc-first onchain activity
             </p>
             <div>
               <h1 className="max-w-[10ch] text-[clamp(3.4rem,8vw,8rem)] font-semibold leading-[0.86] tracking-[-0.07em] text-[#171714]">
                 Proof of useful launches.
               </h1>
               <p className="mt-6 max-w-[58ch] text-base leading-7 text-[#555a52] md:text-lg">
-                Faveri reads registry storage and deployed child contracts directly. No backend counters, no address tables, just public launch and usage signals.
+                Arc and Ink signals are read from their registries and deployed contracts, then shown as separate route activity without public wallet tables.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link className="route-button-primary" href="/ink">
-                Launch on Ink
+              <Link className="route-button-primary" href="/arc">
+                Launch on Arc
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-              <Link className="route-button-secondary" href="/arc">
-                Launch on Arc
+              <Link className="route-button-secondary" href="/ink">
+                Explore Ink
               </Link>
             </div>
           </div>
 
           <div className="analytics-console rounded-[32px] p-4 md:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#687064]">
+              <span>Aggregate across two live rails</span>
+              <span>Arc shown first</span>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <SignalTile icon={BarChart3} label="Contracts launched" value={totalLaunches.toString()} />
               <SignalTile icon={Activity} label="Follow-up actions" value={totalInteractions.toString()} />
@@ -161,10 +165,10 @@ export function DashboardClient() {
                   Registry + child contract reads.
                 </p>
                 <div className="relative mt-6 grid grid-cols-2 gap-2">
-                  <DarkStat label="Templates" value={String(templates.length)} />
+                  <DarkStat label="Contract kits" value={String(templates.length)} />
                   <DarkStat label="Sampled contracts" value={String(totalSampledContracts)} />
-                  <DarkStat label="Admin control" value="0" />
-                  <DarkStat label="Address tables" value="0" />
+                  <DarkStat label="Live rails" value="2" />
+                  <DarkStat label="Data source" value="Onchain" />
                 </div>
               </div>
             </div>
@@ -231,9 +235,9 @@ export function DashboardClient() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">
-          <ProofCard icon={RadioTower} title="Launch without ceremony" copy="Templates compress contract deployment into a few clear choices and one owner-signed transaction." />
+          <ProofCard icon={RadioTower} title="Launch without ceremony" copy="Templates turn deployment into a few clear choices and explicit wallet confirmations." />
           <ProofCard icon={Activity} title="Usage becomes visible" copy="The analytics layer reads public contract activity and turns raw chain state into human signals." />
-          <ProofCard icon={CircleDollarSign} title="Modern settlement rails" copy="Arc and USDC flows sit beside Ink-native contracts, giving builders room to choose the right rail." />
+          <ProofCard icon={CircleDollarSign} title="USDC settlement on Arc" copy="Arc launch and interaction signals remain distinct from the supporting Ink Mainnet route." />
           <ProofCard icon={ShieldCheck} title="Ownership stays simple" copy="Contracts are user-owned by default. Faveri is the interface, not the hidden operator." />
         </div>
       </section>
@@ -284,12 +288,14 @@ function RouteSignalCard({ route, index }: { route: RouteAnalytics; index: numbe
 }
 
 function TemplateDemand({ routes, totalLaunches }: { routes: RouteAnalytics[]; totalLaunches: bigint }) {
-  const rows = templates.map((template) => {
-    const route = routes.find((item) => item.templates.some((routeTemplate) => routeTemplate.id === template.id));
-    const count = route?.metrics.usage[template.id] ?? 0n;
-    const interactions = route?.activity.byTemplate[template.id] ?? 0n;
-    return { template, count, interactions, route };
-  });
+  const rows = routes.flatMap((route) =>
+    route.templates.map((template) => ({
+      template,
+      count: route.metrics.usage[template.id] ?? 0n,
+      interactions: route.activity.byTemplate[template.id] ?? 0n,
+      route
+    }))
+  );
 
   return (
     <section className="panel p-5 md:p-6">

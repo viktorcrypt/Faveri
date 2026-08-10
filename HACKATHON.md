@@ -1,10 +1,12 @@
-# Faveri — Arc Hackathon Checkpoint 2
+# Faveri - Arc Programmable Money Hackathon Final Submission
 
-Faveri is becoming a launch terminal for Arc USDC workflows: a user chooses a useful contract kit, checks whether the route is ready, launches from their wallet, and leaves with a verifiable onchain receipt and a working contract page.
+Faveri is a launch terminal for user-owned onchain contracts. Choose a contract kit, pass launch preflight, deploy, and manage it from a generated contract page.
 
-## Checkpoint Focus
+On Arc, Faveri turns USDC contract deployment into a guided product flow - from preflight to launch receipt and post-launch management.
 
-Checkpoint 2 adds two connected product layers around the existing Arc contracts:
+## Final Submission Focus
+
+The Arc submission is built around two connected product layers:
 
 1. **Launch Preflight** turns wallet, network, USDC, allowance, and Gateway state into a clear go/no-go check before the user signs a deployment.
 2. **Settlement Route + Launch Receipt** explains how funds move for the selected kit and records what actually happened after confirmation.
@@ -65,6 +67,8 @@ Circle Gateway is a separate optional settlement-liquidity route. Existing unifi
 After confirmation, the receipt records:
 
 - kit name,
+- owner/deployer wallet,
+- Arc Testnet chain identity,
 - deployed contract address,
 - deployment transaction hash,
 - ArcScan transaction and address links,
@@ -94,18 +98,6 @@ Planned, not yet implemented:
 - CCTP funding into Arc,
 - x402 or nanopayment flows.
 
-## Review Flow
-
-1. Open `https://faveri-web.vercel.app/arc`.
-2. Connect a wallet on Arc Testnet.
-3. Select USDC Tip Jar or USDC Mini Escrow.
-4. Configure the kit and choose **Review launch**.
-5. Inspect balances, Gateway status, allowance, route steps, and warnings.
-6. For escrow, approve the exact reward if prompted.
-7. Continue when the route is clear and confirm deployment.
-8. Open the ArcScan links and generated contract page from the Launch Receipt.
-9. Use the generated page to continue the real contract workflow.
-
 ## Verification
 
 Run the complete project checks:
@@ -124,3 +116,12 @@ Arc Testnet registry:
 ```
 
 The contracts remain user-owned. Faveri provides the route, checks, and control surface; ownership and settlement rules stay onchain.
+
+## Submission Links
+
+- Production app: [faveri-web.vercel.app](https://faveri-web.vercel.app)
+- Arc launch terminal: [faveri-web.vercel.app/arc](https://faveri-web.vercel.app/arc)
+- Aggregate onchain analytics: [faveri-web.vercel.app/analytics](https://faveri-web.vercel.app/analytics)
+- GitHub repository: [viktorcrypt/Faveri](https://github.com/viktorcrypt/Faveri)
+- Verified Arc Testnet Registry: [ArcScan](https://testnet.arcscan.app/address/0xDb5C8D18c67C5d4E00563E82150E1FD9E9ae8b9D#code)
+- Verified Ink Mainnet Registry: [Ink Explorer](https://explorer.inkonchain.com/address/0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9#code)

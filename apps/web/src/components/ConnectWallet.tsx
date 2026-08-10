@@ -5,7 +5,13 @@ import { useAccount, useChainId, useConnect, useDisconnect, useSwitchChain } fro
 import { primaryInkChain, supportedChains } from "@/lib/chains";
 import { shortAddress } from "@/lib/format";
 
-export function ConnectWallet() {
+type ConnectWalletProps = {
+  connectedOnly?: boolean;
+  label?: string;
+  variant?: "chrome" | "action" | "preflight";
+};
+
+export function ConnectWallet({ connectedOnly = false, label = "Connect", variant = "chrome" }: ConnectWalletProps = {}) {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const { connect, connectors, isPending } = useConnect();
@@ -13,23 +19,38 @@ export function ConnectWallet() {
   const { switchChain, isPending: isSwitching } = useSwitchChain();
 
   const chain = supportedChains.find((item) => item.id === chainId);
-  const preferredConnector =
+  const injectedConnector =
     connectors.find((connector) => connector.name === "Injected") ??
-    connectors.find((connector) => connector.name.toLowerCase().includes("metamask")) ??
-    connectors[0];
+    connectors.find((connector) => connector.name.toLowerCase().includes("metamask"));
+  const walletConnectConnector = connectors.find((connector) => connector.name.toLowerCase().includes("walletconnect"));
+  const hasInjectedProvider = typeof window !== "undefined" && "ethereum" in window;
+  const preferredConnector = hasInjectedProvider
+    ? injectedConnector ?? walletConnectConnector ?? connectors[0]
+    : walletConnectConnector ?? injectedConnector ?? connectors[0];
 
   if (!isConnected) {
+    if (connectedOnly) {
+      return null;
+    }
+
+    const buttonClass =
+      variant === "preflight"
+        ? "route-button-primary bg-[#d8f0d4] px-5 text-[#162018] hover:bg-[#e4f6e1]"
+        : variant === "action"
+          ? "route-button-primary px-5 py-3"
+          : "chrome-pill inline-flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold text-[#171714] transition-transform hover:scale-[1.03] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50";
+
     return (
       <div className="flex flex-wrap gap-2">
         {preferredConnector ? (
           <button
-            className="chrome-pill inline-flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold text-[#171714] transition-transform hover:scale-[1.03] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+            className={buttonClass}
             disabled={isPending}
             onClick={() => connect({ connector: preferredConnector })}
             type="button"
           >
             <Cable className="h-4 w-4" aria-hidden="true" />
-            Connect
+            {isPending ? "Opening wallet" : label}
           </button>
         ) : (
           <button

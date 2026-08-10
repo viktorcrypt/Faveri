@@ -34,7 +34,7 @@ export function SiteChrome() {
             <span className="hidden sm:inline">{isAnalytics ? "Launch" : "Analytics"}</span>
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
-          {!isLanding && <ConnectWallet />}
+          {!isLanding && <ConnectWallet connectedOnly />}
         </div>
       </div>
     </header>

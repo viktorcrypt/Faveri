@@ -8,7 +8,6 @@ import {
   ExternalLink,
   FileText,
   HandCoins,
-  ListChecks,
   LockKeyhole,
   MessageSquareText,
   RefreshCw,
@@ -18,7 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatEther, isAddress, parseEther, parseUnits, type Abi, type Address } from "viem";
-import { useAccount, useChainId, usePublicClient } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useSwitchChain } from "wagmi";
 import {
   builderBadgeAbi,
   guestbookAbi,
@@ -29,7 +28,7 @@ import {
   usdcTipJarAbi
 } from "@/generated/contracts";
 import { TemplateArt, templateVisuals } from "@/components/TemplateArt";
-import { explorerLink } from "@/lib/chains";
+import { arcTestnet, explorerLink, inkMainnet } from "@/lib/chains";
 import { erc20Abi, USDC_DECIMALS } from "@/lib/circle";
 import { asAddress, escrowStatusLabels, formatDate, formatEth, formatToken, sameAddress, shortAddress } from "@/lib/format";
 import { templateBySlug, type TemplateSlug } from "@/lib/templates";
@@ -58,10 +57,12 @@ const templateAbi: Record<TemplateSlug, Abi> = {
 };
 
 export function ContractDetailClient({ contractAddress, template }: { contractAddress: string; template: TemplateSlug }) {
-  const chainId = useChainId();
+  const walletChainId = useChainId();
   const { address } = useAccount();
-  const publicClient = usePublicClient();
   const selectedTemplate = templateBySlug[template] ?? templateBySlug.tipjar;
+  const targetChainId = selectedTemplate.mode === "arc" ? arcTestnet.id : inkMainnet.id;
+  const publicClient = usePublicClient({ chainId: targetChainId });
+  const { switchChainAsync } = useSwitchChain();
   const visual = templateVisuals[template] ?? templateVisuals.tipjar;
   const abi = templateAbi[template] ?? tipJarAbi;
   const validAddress = isAddress(contractAddress);
@@ -80,6 +81,14 @@ export function ContractDetailClient({ contractAddress, template }: { contractAd
     return data.owner as string | undefined;
   }, [data.creator, data.owner, template]);
   const isOwner = sameAddress(address, ownerLike);
+  const onTargetChain = walletChainId === targetChainId;
+  const chainName = targetChainId === arcTestnet.id ? "Arc Testnet" : "Ink Mainnet";
+  const contractState =
+    template === "mini-escrow" || template === "usdc-mini-escrow"
+      ? escrowStatusLabels[Number(data.status ?? 0)] ?? "Unknown"
+      : isLoading
+        ? "Loading"
+        : "Active";
 
   useEffect(() => {
     let cancelled = false;
@@ -173,14 +182,14 @@ export function ContractDetailClient({ contractAddress, template }: { contractAd
               <p className="mt-2 break-all font-mono text-sm leading-6 text-[#55584f]">{typedAddress}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              {explorerLink(chainId, typedAddress) && (
-                <a className="button-secondary" href={explorerLink(chainId, typedAddress)} rel="noreferrer" target="_blank">
-                  Explorer
+              {explorerLink(targetChainId, typedAddress) && (
+                <a className="button-secondary" href={explorerLink(targetChainId, typedAddress)} rel="noreferrer" target="_blank">
+                  {targetChainId === arcTestnet.id ? "ArcScan" : "Explorer"}
                   <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 </a>
               )}
-              {hash && explorerLink(chainId, hash, "tx") && (
-                <a className="button-secondary" href={explorerLink(chainId, hash, "tx")} rel="noreferrer" target="_blank">
+              {hash && explorerLink(targetChainId, hash, "tx") && (
+                <a className="button-secondary" href={explorerLink(targetChainId, hash, "tx")} rel="noreferrer" target="_blank">
                   Last transaction
                   <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 </a>
@@ -192,26 +201,46 @@ export function ContractDetailClient({ contractAddress, template }: { contractAd
         <aside className="panel reveal-in p-5 [--index:1]">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#171714]">
             <ShieldCheck className="h-4 w-4 text-[#4e8f65]" aria-hidden="true" />
-            Your contract
+            Contract overview
           </div>
           <p className="mt-3 text-sm leading-6 text-[#686b63]">
             {contractExplainers[template]}
           </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <span className="rounded-full bg-[#171714] px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#f8f6ef]">{chainName}</span>
+            <span className="rounded-full bg-[#dcefd9] px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#31593e]">User-owned</span>
+            <span className="rounded-full bg-[#171714]/[0.06] px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#55584f]">Onchain</span>
+          </div>
           <dl className="mt-4 space-y-3 text-sm">
             <SummaryRow label={template === "mini-escrow" || template === "usdc-mini-escrow" ? "Creator wallet" : "Owner wallet"} value={ownerLike ? shortAddress(ownerLike) : "Loading"} />
+            <SummaryRow label="Current state" value={contractState} />
             <SummaryRow label="Connected wallet" value={address ? shortAddress(address) : "Not connected"} />
-            <SummaryRow label="Owner tools" value={isOwner ? "Available" : "Connect owner wallet"} />
+            <SummaryRow label="Access" value={isOwner ? (onTargetChain ? "Owner tools available" : "Switch network") : "Public view"} />
           </dl>
           <div className="mt-4 rounded-md border border-[#171714]/10 bg-white/[0.65] p-3 text-sm leading-6 text-[#55584f]">
-            Faveri launched this instance; the contract now runs by its own onchain rules.
+            {isOwner
+              ? onTargetChain
+                ? "This wallet owns the contract. Owner tools are available below."
+                : `This wallet owns the contract. Switch to ${chainName} to use owner tools.`
+              : address
+                ? "Public contract state and public actions are available below."
+                : "Public contract state is readable. Connect a wallet to use contract actions."}
           </div>
-          <DemoGuide template={template} isOwner={isOwner} />
         </aside>
       </section>
 
       {(loadError || txError) && (
         <div className="rounded-md border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-800">
           {loadError ?? txError}
+        </div>
+      )}
+
+      {address && !onTargetChain && (
+        <div className="flex flex-col gap-3 rounded-md border border-[#a8752f]/20 bg-[#fff2ce]/70 p-4 text-sm text-[#6d4b13] sm:flex-row sm:items-center sm:justify-between">
+          <span>Switch to {chainName} before using contract actions. Public contract state is still readable.</span>
+          <button className="button-secondary bg-white/80" onClick={() => switchChainAsync({ chainId: targetChainId })} type="button">
+            Switch network
+          </button>
         </div>
       )}
 
@@ -229,7 +258,7 @@ export function ContractDetailClient({ contractAddress, template }: { contractAd
             contractAddress={typedAddress}
             data={data}
             isOwner={isOwner}
-            isPending={isPending}
+            isPending={isPending || !onTargetChain}
             runAction={runAction}
             template={template}
           />
@@ -475,80 +504,6 @@ function TemplateActions({
   return <EscrowActions address={address} data={data} disabled={isPending} isCreator={isOwner} runAction={runAction} usdc={template === "usdc-mini-escrow"} />;
 }
 
-function DemoGuide({ isOwner, template }: { isOwner: boolean; template: TemplateSlug }) {
-  const steps = demoSteps[template] ?? demoSteps.tipjar;
-
-  return (
-    <div className="mt-4 rounded-[18px] bg-[#171714]/[0.04] p-4">
-      <div className="flex items-center gap-2 text-sm font-semibold text-[#171714]">
-        <ListChecks className="h-4 w-4 text-[#4e8f65]" aria-hidden="true" />
-        Demo path
-      </div>
-      <ol className="mt-3 space-y-2">
-        {steps.map((step, index) => (
-          <li className="grid grid-cols-[1.65rem_1fr] gap-2 text-sm leading-6 text-[#55584f]" key={step}>
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.78] font-mono text-[11px] text-[#171714]">
-              {index + 1}
-            </span>
-            <span>{step}</span>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-3 text-xs leading-5 text-[#777c73]">
-        {isOwner ? "For recording, this wallet can run owner actions after the public interaction." : "Connect the owner wallet when you want to show owner-only actions."}
-      </p>
-      <Link className="mt-3 inline-flex text-sm font-semibold text-[#171714] underline decoration-[#171714]/20 underline-offset-4" href="/analytics">
-        Open aggregate analytics
-      </Link>
-    </div>
-  );
-}
-
-const demoSteps: Record<TemplateSlug, string[]> = {
-  tipjar: [
-    "Send a small ETH tip and approve the wallet transaction.",
-    "Refresh the page and show Total tips plus Tips count changing.",
-    "Withdraw as owner or update the minimum tip.",
-    "Open analytics to show aggregate network activity."
-  ],
-  "usdc-tipjar": [
-    "Send a small USDC tip; the wallet will ask for approval and then the tip transaction.",
-    "Refresh the page and show Total tips plus Tips count changing.",
-    "Withdraw USDC as owner or update the minimum tip.",
-    "Open analytics to show aggregate network activity."
-  ],
-  guestbook: [
-    "Post a public message and approve the wallet transaction.",
-    "Refresh the page and show the new message in contract state.",
-    "Rename the wall or update the message fee as owner.",
-    "Open analytics to show aggregate network activity."
-  ],
-  "builder-badge": [
-    "Mint a badge to your wallet or a second demo wallet.",
-    "Refresh the page and show Total minted increasing.",
-    "Explain whether the badge is transferable or soulbound.",
-    "Open analytics to show aggregate network activity."
-  ],
-  "simple-erc20": [
-    "Show whether the token is fixed supply or owner-mintable.",
-    "If mintable, mint a small amount to your wallet.",
-    "Refresh the page and show Total supply changing.",
-    "Open analytics to show aggregate network activity."
-  ],
-  "mini-escrow": [
-    "Submit a proof URI as the worker.",
-    "Approve the submission as creator.",
-    "Claim the reward as worker.",
-    "Open analytics to show aggregate network activity."
-  ],
-  "usdc-mini-escrow": [
-    "Submit a proof URI as the worker.",
-    "Approve the submission as creator.",
-    "Claim the USDC reward as worker.",
-    "Open analytics to show aggregate settlement activity."
-  ]
-};
-
 const contractExplainers: Record<TemplateSlug, string> = {
   tipjar: "A simple ETH tip jar for a project, creator, or public good. Anyone can send tips; the owner can withdraw collected funds and edit the public text.",
   "usdc-tipjar": "A USDC tip jar for support, donations, or paid appreciation. Anyone can send USDC; the owner can withdraw collected USDC and update the public text.",
@@ -580,7 +535,7 @@ function TipJarActions({
   const [minTip, setMinTip] = useState("");
 
   return (
-    <ActionPanel title="TipJar actions">
+    <ActionPanel eyebrow="Public action" title="Send an ETH tip">
       <Field label="Tip message" value={message} onChange={setMessage} />
       <Field label="Tip amount in ETH" value={amount} onChange={setAmount} />
       <button className="button-primary" disabled={disabled} onClick={() => runAction("tip", [message], parseEther(amount || "0"))} type="button">
@@ -589,6 +544,7 @@ function TipJarActions({
       </button>
 
       <Divider />
+      <ActionGroupLabel label="Owner tools" locked={!isOwner} />
       <Field label="Withdraw recipient" helper="Blank uses the connected owner wallet." value={withdrawTo} onChange={setWithdrawTo} />
       <button
         className="button-secondary"
@@ -652,7 +608,7 @@ function USDCTipJarActions({
   }
 
   return (
-    <ActionPanel title="USDCTipJar actions">
+    <ActionPanel eyebrow="Public action" title="Send a USDC tip">
       <Field label="Tip message" value={message} onChange={setMessage} />
       <Field label="Tip amount in USDC" value={amount} onChange={setAmount} />
       <p className="text-xs leading-5 text-[#777c73]">USDC tips use two wallet confirmations: approve this contract, then send the tip.</p>
@@ -662,6 +618,7 @@ function USDCTipJarActions({
       </button>
 
       <Divider />
+      <ActionGroupLabel label="Owner tools" locked={!isOwner} />
       <Field label="Withdraw recipient" helper="Blank uses the connected owner wallet." value={withdrawTo} onChange={setWithdrawTo} />
       <button
         className="button-secondary"
@@ -710,7 +667,7 @@ function GuestbookActions({
   const [wallName, setWallName] = useState("");
 
   return (
-    <ActionPanel title="Guestbook actions">
+    <ActionPanel eyebrow="Public action" title="Post a message">
       <Field label="Message" value={content} onChange={setContent} textarea />
       <Field label="Fee in ETH" value={fee} onChange={setFee} />
       <button className="button-primary" disabled={disabled} onClick={() => runAction("postMessage", [content], parseEther(fee || "0"))} type="button">
@@ -718,6 +675,7 @@ function GuestbookActions({
       </button>
 
       <Divider />
+      <ActionGroupLabel label="Owner tools" locked={!isOwner} />
       <Field label="Withdraw recipient" helper="Blank uses the connected owner wallet." value={withdrawTo} onChange={setWithdrawTo} />
       <button
         className="button-secondary"
@@ -749,7 +707,7 @@ function BadgeActions({
   const [baseURI, setBaseURI] = useState("");
 
   return (
-    <ActionPanel title="BuilderBadge actions">
+    <ActionPanel eyebrow="Owner tools" title="Manage badges">
       <Field label="Recipient address" value={recipient} onChange={setRecipient} />
       <button className="button-primary" disabled={disabled || !isAddress(recipient)} onClick={() => runAction("mint", [recipient as Address])} type="button">
         Mint badge
@@ -777,7 +735,7 @@ function TokenActions({
   const decimals = Number(data.decimals ?? 18);
 
   return (
-    <ActionPanel title="SimpleERC20 actions">
+    <ActionPanel eyebrow="Owner tools" title="Manage token supply">
       <div className={`rounded-md border p-3 text-sm ${data.mintable ? "border-[#4e8f65]/25 bg-[#4e8f65]/10 text-[#31593f]" : "border-[#a8752f]/20 bg-[#fff2ce]/70 text-[#6d4b13]"}`}>
         {data.mintable ? "This token is owner-mintable." : "This token is fixed supply. mint() will revert."}
       </div>
@@ -816,19 +774,22 @@ function EscrowActions({
   const canClaim = sameAddress(address, selectedWorker) && status === 2;
 
   return (
-    <ActionPanel title={usdc ? "USDCMiniEscrow actions" : "MiniEscrow actions"}>
+    <ActionPanel eyebrow="Workflow actions" title={usdc ? "Settle USDC work" : "Settle escrowed work"}>
       <Field label="Proof URI" value={proofURI} onChange={setProofURI} />
       <button className="button-primary" disabled={disabled || status !== 0 || !proofURI} onClick={() => runAction("submitProof", [proofURI])} type="button">
         Submit proof
       </button>
       <Divider />
+      <ActionGroupLabel label="Creator approval" locked={!isCreator} />
       <button className="button-secondary" disabled={disabled || !isCreator || status !== 1} onClick={() => runAction("approve")} type="button">
         Creator approve
       </button>
+      <ActionGroupLabel label="Worker settlement" locked={!canClaim} />
       <button className="button-primary" disabled={disabled || !canClaim} onClick={() => runAction("claim")} type="button">
         Worker claim
       </button>
       <Divider />
+      <ActionGroupLabel label="Creator recovery" locked={!isCreator} />
       <button className="button-danger" disabled={disabled || !isCreator || status !== 0} onClick={() => runAction("cancelBeforeSubmission")} type="button">
         Cancel before submission
       </button>
@@ -864,12 +825,22 @@ function ReadoutPanel({
   );
 }
 
-function ActionPanel({ children, title }: { children: React.ReactNode; title: string }) {
+function ActionPanel({ children, eyebrow = "Contract actions", title }: { children: React.ReactNode; eyebrow?: string; title: string }) {
   return (
     <section className="panel p-5">
+      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#777a72]">{eyebrow}</p>
       <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#171714]">{title}</h2>
       <div className="mt-5 grid gap-4">{children}</div>
     </section>
+  );
+}
+
+function ActionGroupLabel({ label, locked }: { label: string; locked: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md bg-[#171714]/[0.04] px-3 py-2">
+      <span className="text-xs font-semibold text-[#55584f]">{label}</span>
+      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#777a72]">{locked ? "Wallet required" : "Available"}</span>
+    </div>
   );
 }
 

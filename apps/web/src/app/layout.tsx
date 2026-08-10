@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Faveri",
-  description: "Deploy user-owned contracts on Ink and USDC-native settlement contracts on Arc."
+  description: "Launch, verify, and manage user-owned onchain contracts through a guided Arc USDC workflow."
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
