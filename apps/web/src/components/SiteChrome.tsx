@@ -9,7 +9,7 @@ export function SiteChrome() {
   const pathname = usePathname();
   const isLanding = pathname === "/";
   const isAnalytics = pathname === "/analytics" || pathname === "/dashboard";
-  const signalLink = isAnalytics ? "/" : "/analytics";
+  const signalLink = isAnalytics ? "/" : pathname === "/ink" || pathname === "/arc" ? "/analytics?network=" + pathname.slice(1) : "/analytics";
   const SignalIcon = isAnalytics ? Rocket : BarChart3;
 
   return (
@@ -29,6 +29,7 @@ export function SiteChrome() {
           <Link
             className="chrome-pill inline-flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold text-[#171714] transition-transform hover:scale-[1.03] active:scale-[0.97]"
             href={signalLink}
+            aria-label={isAnalytics ? "Launch" : "Analytics"}
           >
             <SignalIcon className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">{isAnalytics ? "Launch" : "Analytics"}</span>

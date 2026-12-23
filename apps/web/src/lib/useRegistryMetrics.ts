@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import type { Address } from "viem";
-import { useChainId, usePublicClient } from "wagmi";
+import { createPublicClient, http } from "viem";
+import { ink } from "viem/chains";
+import { arcTestnet, inkMainnet } from "@/lib/chains";
 import { inkLauncherRegistryAbi } from "@/generated/contracts";
-import type { SupportedChainId } from "@/lib/chains";
 import { getRegistryAddress } from "@/lib/registry";
-import { templates } from "@/lib/templates";
 
 export type LaunchRecord = {
   deployer: Address;
@@ -18,6 +18,8 @@ export type LaunchRecord = {
 };
 
 type MetricsState = {
+  block?: bigint;
+  updated?: number;
   total: bigint;
   usage: Record<number, bigint>;
   recent: LaunchRecord[];
@@ -37,94 +39,70 @@ function normalizeDeployment(raw: any): LaunchRecord {
   };
 }
 
-export function useRegistryMetrics(limit = 8, chainIdOverride?: SupportedChainId) {
-  const connectedChainId = useChainId();
-  const chainId = (chainIdOverride ?? connectedChainId) as SupportedChainId;
-  const publicClient = usePublicClient({ chainId });
-  const registryAddress = getRegistryAddress(chainId);
+function analyticsClient(chain: typeof inkMainnet | typeof arcTestnet) {
+  return createPublicClient({
+    chain: chain.id === ink.id ? ink : arcTestnet,
+    transport: http(chain.rpcUrls.default.http[0]),
+    batch: { multicall: { batchSize: 4096 } }
+  });
+}
+
+export const clients = { ink: analyticsClient(inkMainnet), arc: analyticsClient(arcTestnet) };
+
+export function useRegistryMetrics(network: keyof typeof clients, enabled: boolean) {
+  const client = clients[network];
+  const registryAddress = getRegistryAddress(client.chain.id);
   const [state, setState] = useState<MetricsState>({
     total: 0n,
-    usage: {},
     recent: [],
-    isLoading: false,
+    usage: {},
+    isLoading: true,
     registryAddress
   });
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-
     async function load() {
-      if (!publicClient || !registryAddress) {
-        setState({
-          total: 0n,
-          usage: {},
-          recent: [],
-          isLoading: false,
-          registryAddress
-        });
+      if (!registryAddress) {
+        setState((s) => ({ ...s, isLoading: false, error: "Registry missing" }));
         return;
       }
-
-      setState((current) => ({ ...current, isLoading: true, error: undefined, registryAddress }));
-
-      try {
-        const total = (await publicClient.readContract({
-          address: registryAddress,
-          abi: inkLauncherRegistryAbi,
-          functionName: "getDeploymentsCount"
-        })) as bigint;
-
-        const usagePairs = await Promise.all(
-          templates.map(async ({ id: templateId }) => {
-            const count = (await publicClient.readContract({
-              address: registryAddress,
-              abi: inkLauncherRegistryAbi,
-              functionName: "getTemplateUsage",
-              args: [templateId]
-            })) as bigint;
-            return [templateId, count] as const;
-          })
-        );
-
-        const usage = Object.fromEntries(usagePairs) as Record<number, bigint>;
-
-        const totalNumber = Number(total);
-        const start = Math.max(totalNumber - limit, 0);
-        const records = await Promise.all(
-          Array.from({ length: totalNumber - start }, (_, index) =>
-            publicClient.readContract({
-              address: registryAddress,
-              abi: inkLauncherRegistryAbi,
-              functionName: "getDeployment",
-              args: [BigInt(start + index)]
-            })
+      const block = await client.getBlockNumber();
+      const contract = { address: registryAddress, abi: inkLauncherRegistryAbi, blockNumber: block };
+      const total = (await client.readContract({ ...contract, functionName: "getDeploymentsCount" })) as bigint;
+      const recent: LaunchRecord[] = [];
+      const usage: Record<number, bigint> = {};
+      for (let start = 0; start < Number(total); start += 40) {
+        if (cancelled) return;
+        const page = await Promise.all(
+          Array.from({ length: Math.min(40, Number(total) - start) }, (_, i) =>
+            client.readContract({ ...contract, functionName: "getDeployment", args: [BigInt(start + i)] })
           )
         );
-        const recent = records.map(normalizeDeployment).reverse();
-
-        if (!cancelled) {
-          setState({ total, usage, recent, isLoading: false, registryAddress });
-        }
-      } catch (caught) {
-        if (!cancelled) {
-          setState({
-            total: 0n,
-            usage: {},
-            recent: [],
-            isLoading: false,
-            error: caught instanceof Error ? caught.message : "Could not load registry metrics.",
-            registryAddress
-          });
+        for (const raw of page) {
+          const record = normalizeDeployment(raw);
+          usage[record.templateId] = (usage[record.templateId] ?? 0n) + 1n;
+          recent.push(record);
         }
       }
+      if (!cancelled)
+        setState({
+          total,
+          usage,
+          recent: recent.reverse(),
+          block,
+          registryAddress,
+          updated: Date.now(),
+          isLoading: false
+        });
     }
-
-    void load();
-
+    void load().catch(() => {
+      if (!cancelled) setState((s) => ({ ...s, isLoading: false, error: "Registry RPC unavailable" }));
+    });
     return () => {
       cancelled = true;
     };
-  }, [limit, publicClient, registryAddress]);
-
+  }, [enabled, client, registryAddress]);
   return state;
 }

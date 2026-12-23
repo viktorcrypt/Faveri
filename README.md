@@ -138,11 +138,22 @@ Current Ink Mainnet deployment:
 - Registry: `0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9`
 - Verified source and ABI: [Ink Explorer](https://explorer.inkonchain.com/address/0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9#code)
 
-Current Ink Mainnet registry signals as of June 26, 2026:
+### Ink Mainnet analytics
 
-- `135` total contract launches.
-- `20` deploying wallets.
-- Template usage: `36` Tip Jars, `23` Guestbooks, `24` Builder Badges, `31` Simple ERC20s, and `21` Mini Escrows.
+At Ink block [64,513,730](https://explorer.inkonchain.com/block/64513730), the registry contained **135 contracts** from **20 deployment addresses**. Template usage was 36 Tip Jars, 31 Simple ERC20s, 24 Builder Badges, 23 Guestbooks and 21 Mini Escrows. The 75 tracked interactions comprised 36 tips, 12 messages, 17 badges and 10 inferred escrow steps. Testing is included.
+
+[Launch on Ink](https://faveri-web.vercel.app/ink) · [Ink analytics](https://faveri-web.vercel.app/analytics?network=ink) · [Both networks](https://faveri-web.vercel.app/analytics) · [Arc Testnet](https://faveri-web.vercel.app/analytics?network=arc)
+
+The browser reads each registry at a fixed block via viem. Compare the displayed block with the [registry transactions](https://explorer.inkonchain.com/address/0x7A62447235c47aBEC0d26267D9032E0f28DF0BC9?tab=transactions) and ContractLaunched logs. Refresh starts a new snapshot. No wallet is needed.
+
+| Metric | How to reproduce it |
+| --- | --- |
+| Contracts deployed | Read getDeploymentsCount and enumerate getDeployment from zero in pages of 40. Charts cover 12 months or 14 days including the current UTC period. |
+| Deployment addresses | Count distinct lowercase deployer addresses across the full selected history. Overview counts the same address once across networks. |
+| Template usage | Group records by templateId and compare with getTemplateUsage. |
+| Onchain interactions | Sum tipsCount, getMessagesCount, totalMinted and minimum escrow transitions inferred from status. Open counts as zero, submitted, refunded or cancelled as one, approved as two and claimed as three. |
+
+These are activity indicators. Batch mints count individual badges. Transfers, withdrawals and settings changes are excluded. Testing is included, and addresses can belong to the same person. These figures alone cannot establish independent demand or distinguish manual and automated activity.
 
 ## Product Principles
 

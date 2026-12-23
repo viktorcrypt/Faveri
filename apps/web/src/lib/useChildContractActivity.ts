@@ -12,7 +12,7 @@ import {
   usdcTipJarAbi
 } from "@/generated/contracts";
 import type { SupportedChainId } from "@/lib/chains";
-import type { LaunchRecord } from "@/lib/useRegistryMetrics";
+import { clients, type LaunchRecord } from "@/lib/useRegistryMetrics";
 
 export type ChildContractActivity = {
   tips: bigint;
@@ -47,8 +47,15 @@ const emptyActivity: ChildContractActivity = {
   isLoading: false
 };
 
-export function useChildContractActivity(records: LaunchRecord[], chainId?: number, templateIds?: number[]) {
-  const publicClient = usePublicClient({ chainId: chainId as SupportedChainId | undefined });
+export function useChildContractActivity(
+  records: LaunchRecord[],
+  chainId?: number,
+  templateIds?: number[],
+  blockNumber?: bigint
+) {
+  const connected = usePublicClient({ chainId: chainId as SupportedChainId | undefined });
+  const publicClient =
+    chainId === clients.ink.chain.id ? clients.ink : chainId === clients.arc.chain.id ? clients.arc : connected;
   const templateKey = useMemo(() => templateIds?.join(",") ?? "all", [templateIds]);
   const scopedRecords = useMemo(() => {
     if (templateKey === "all") {
@@ -72,7 +79,15 @@ export function useChildContractActivity(records: LaunchRecord[], chainId?: numb
       setState((current) => ({ ...current, isLoading: true, error: undefined, sampleSize: scopedRecords.length }));
 
       try {
-        const snapshots = await Promise.all(scopedRecords.map((record) => readActivitySnapshot(publicClient, record)));
+        const snapshots: (ActivitySnapshot | undefined)[] = [];
+        for (let i = 0; i < scopedRecords.length; i += 40) {
+          if (cancelled) return;
+          snapshots.push(
+            ...(await Promise.all(
+              scopedRecords.slice(i, i + 40).map((record) => readActivitySnapshot(publicClient, record, blockNumber))
+            ))
+          );
+        }
         const next = snapshots.reduce(
           (acc, snapshot) => {
             if (!snapshot) {
@@ -89,10 +104,16 @@ export function useChildContractActivity(records: LaunchRecord[], chainId?: numb
             acc.escrowsApproved += snapshot.escrowsApproved;
             acc.escrowsClaimed += snapshot.escrowsClaimed;
             acc.escrowsResolved += snapshot.escrowsResolved;
-            acc.byTemplate[snapshot.templateId] = (acc.byTemplate[snapshot.templateId] ?? 0n) + snapshot.totalInteractions;
+            acc.byTemplate[snapshot.templateId] =
+              (acc.byTemplate[snapshot.templateId] ?? 0n) + snapshot.totalInteractions;
             return acc;
           },
-          { ...emptyActivity, sampleSize: scopedRecords.length, isLoading: false }
+          {
+            ...emptyActivity,
+            byTemplate: {} as Record<number, bigint>,
+            sampleSize: scopedRecords.length,
+            isLoading: false
+          }
         );
 
         if (!cancelled) {
@@ -114,7 +135,7 @@ export function useChildContractActivity(records: LaunchRecord[], chainId?: numb
     return () => {
       cancelled = true;
     };
-  }, [publicClient, scopedRecords]);
+  }, [publicClient, scopedRecords, blockNumber]);
 
   return state;
 }
@@ -132,10 +153,15 @@ type ActivitySnapshot = {
   escrowsResolved: number;
 };
 
-async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRecord): Promise<ActivitySnapshot | undefined> {
+async function readActivitySnapshot(
+  publicClient: Pick<PublicClient, "readContract">,
+  record: LaunchRecord,
+  blockNumber?: bigint
+): Promise<ActivitySnapshot | undefined> {
   try {
     if (record.templateId === 0) {
       const tips = await publicClient.readContract({
+        blockNumber,
         address: record.deployedContract,
         abi: tipJarAbi,
         functionName: "tipsCount"
@@ -146,6 +172,7 @@ async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRe
 
     if (record.templateId === 5) {
       const tips = await publicClient.readContract({
+        blockNumber,
         address: record.deployedContract,
         abi: usdcTipJarAbi,
         functionName: "tipsCount"
@@ -156,6 +183,7 @@ async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRe
 
     if (record.templateId === 1) {
       const messages = await publicClient.readContract({
+        blockNumber,
         address: record.deployedContract,
         abi: guestbookAbi,
         functionName: "getMessagesCount"
@@ -166,6 +194,7 @@ async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRe
 
     if (record.templateId === 2) {
       const badgesMinted = await publicClient.readContract({
+        blockNumber,
         address: record.deployedContract,
         abi: builderBadgeAbi,
         functionName: "totalMinted"
@@ -176,6 +205,7 @@ async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRe
 
     if (record.templateId === 4) {
       const status = await publicClient.readContract({
+        blockNumber,
         address: record.deployedContract,
         abi: miniEscrowAbi,
         functionName: "status"
@@ -186,6 +216,7 @@ async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRe
 
     if (record.templateId === 6) {
       const status = await publicClient.readContract({
+        blockNumber,
         address: record.deployedContract,
         abi: usdcMiniEscrowAbi,
         functionName: "status"
@@ -200,7 +231,10 @@ async function readActivitySnapshot(publicClient: PublicClient, record: LaunchRe
   }
 }
 
-function countSnapshot(templateId: number, values: Partial<Pick<ActivitySnapshot, "tips" | "messages" | "badgesMinted">>): ActivitySnapshot {
+function countSnapshot(
+  templateId: number,
+  values: Partial<Pick<ActivitySnapshot, "tips" | "messages" | "badgesMinted">>
+): ActivitySnapshot {
   const tips = values.tips ?? 0n;
   const messages = values.messages ?? 0n;
   const badgesMinted = values.badgesMinted ?? 0n;
