@@ -1,123 +1,126 @@
+"use client";
+
 import Link from "next/link";
-import type { CSSProperties } from "react";
-import { ArrowUpRight, BarChart3, Cable, GitBranch, Route } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import { useEffect, useRef } from "react";
+import styles from "./RailLanding.module.css";
 
 const rails = [
   {
-    href: "/arc",
-    label: "Arc rail",
-    title: "Launch USDC contracts on Arc.",
-    copy: "Run preflight, deploy a Tip Jar or Escrow, then leave with a receipt and a working contract page.",
-    meta: "Arc testnet",
-    icon: Route,
-    className: "rail-choice-arc",
-    cta: "Start on Arc"
+    id: "ink",
+    name: "Ink",
+    network: "Mainnet",
+    asset: "ETH",
+    color: "#236047",
+    copy: "Collect tips, mint badges, launch a token, open a guestbook or fund a milestone."
   },
   {
-    href: "/ink",
-    label: "Ink rail",
-    title: "Launch user-owned contracts on Ink.",
-    copy: "Five live contract kits on Ink Mainnet show the same launch terminal working beyond one route.",
-    meta: "Ink mainnet",
-    icon: GitBranch,
-    className: "rail-choice-ink",
-    cta: "Explore Ink"
+    id: "arc",
+    name: "Arc",
+    network: "Testnet",
+    asset: "USDC",
+    color: "#3158a1",
+    copy: "Receive USDC tips or lock a reward in escrow until the work is approved."
   }
 ];
 
-const lifecycle = ["Choose kit", "Preflight", "Deploy", "Receipt", "Manage"];
+function RailField() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0,
+      last = 0,
+      bias = 0;
+    function draw(now: number) {
+      if (!ctx) return;
+      if (!motion.matches) frame = requestAnimationFrame(draw);
+      if (now && now - last < 32) return;
+      last = now;
+      const t = motion.matches ? 0 : now / 1800;
+      const w = canvas.width,
+        h = canvas.height;
+      const active = canvas.parentElement?.querySelector("a:is(:hover,:focus-visible)")?.getAttribute("href");
+      bias += ((active === "/ink" ? -1 : active === "/arc" ? 1 : 0) - bias) * 0.13;
+      ctx.clearRect(0, 0, w, h);
+      for (let side = -1; side <= 1; side += 2) {
+        const strength = side * bias;
+        ctx.strokeStyle = side < 0 ? "#17634c" : "#3456aa";
+        ctx.lineWidth = Math.max(1, w / 2000);
+        for (let i = 0; i < 76; i++) {
+          const u = i / 75;
+          const phase = t + side * 1.1 + u * 2;
+          ctx.globalAlpha = 0.25 + 0.28 * u + strength * 0.19;
+          ctx.beginPath();
+          // Each strand twists through the junction and fans out toward its station.
+          const x = (n: number) => w * (0.5 + side * n);
+          ctx.moveTo(x(-0.56), h * (0.72 + u * 0.24));
+          ctx.bezierCurveTo(
+            x(-0.25),
+            h * (0.1 + u * 0.75),
+            x(-0.15),
+            h * (0.94 - u * 0.3),
+            x(0),
+            h * (0.51 + 0.07 * Math.sin(phase))
+          );
+          ctx.bezierCurveTo(
+            x(0.19),
+            h * (0.08 + u * 1.07),
+            x(0.26),
+            h * (1.16 - u * 1.3 + 0.22 * Math.sin(phase) - strength * 0.14),
+            x(0.56),
+            h * (0.15 + u * 0.64)
+          );
+          ctx.stroke();
+        }
+      }
+    }
+    function resize() {
+      cancelAnimationFrame(frame);
+      const scale = Math.min(devicePixelRatio, 2);
+      canvas.width = canvas.clientWidth * scale;
+      canvas.height = canvas.clientHeight * scale;
+      draw(0);
+    }
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    motion.addEventListener("change", resize);
+    resize();
+    return () => {
+      observer.disconnect();
+      motion.removeEventListener("change", resize);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return <canvas aria-hidden="true" ref={ref} className={styles.field} />;
+}
 
 export function RailLanding() {
   return (
-    <main className="rail-page relative min-h-[100dvh] overflow-hidden px-4 pb-5 pt-20 sm:px-6 lg:h-[100dvh] lg:px-10 lg:py-14">
-      <div className="rail-grid" aria-hidden="true" />
-      <div className="rail-perspective" aria-hidden="true">
-        <span className="rail-track rail-track-a" />
-        <span className="rail-track rail-track-b" />
-        <span className="rail-track rail-track-c" />
-        <span className="rail-track rail-track-d" />
-        <span className="rail-pulse rail-pulse-a" />
-        <span className="rail-pulse rail-pulse-b" />
+    <main className={styles.terminal}>
+      <div className={styles.intro}>
+        <h1 className="brand-word">Faveri</h1>
+        <p>
+          Launch a contract. <em>Keep control.</em>
+        </p>
       </div>
-
-      <section className="relative mx-auto grid min-h-[calc(100dvh-8rem)] max-w-[1500px] items-center gap-8 lg:h-full lg:min-h-0 lg:grid-cols-[0.88fr_1.12fr]">
-        <div className="reveal-in max-w-4xl space-y-6 [--index:0]">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#171714]/90 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#f8f6ef] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
-            <Cable className="h-4 w-4" aria-hidden="true" />
-            user-owned contract terminal
-          </div>
-          <div>
-            <p className="brand-word text-[clamp(3.9rem,9.4vw,9.8rem)] leading-[0.78] tracking-[-0.075em] text-[#171714]">
-              Faveri
-            </p>
-            <h1 className="mt-5 max-w-[12ch] text-[clamp(2.4rem,4.85vw,5.35rem)] font-semibold leading-[0.9] tracking-[-0.06em] text-[#171714]">
-              Launch it. Verify it. Keep using it.
-            </h1>
-          </div>
-          <p className="max-w-[48ch] text-base leading-6 text-[#555a52] md:text-lg md:leading-7">
-            Choose a kit, pass launch preflight, deploy from your wallet, and manage the user-owned contract from its generated page.
-          </p>
-          <ol className="grid max-w-[40rem] grid-cols-2 gap-x-4 gap-y-3 border-t border-[#171714]/10 pt-4 sm:grid-cols-5">
-            {lifecycle.map((step, index) => (
-              <li className="text-xs font-semibold text-[#555a52]" key={step}>
-                <span className="mb-1 block font-mono text-[10px] text-[#7b8178]">0{index + 1}</span>
-                {step}
-              </li>
-            ))}
-          </ol>
-          <div className="flex flex-wrap gap-3">
-            <Link className="route-button-primary" href="/arc">
-              Start with Arc
-              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <Link className="route-button-secondary" href="/analytics">
-              <BarChart3 className="h-4 w-4" aria-hidden="true" />
-              Onchain activity
-            </Link>
-          </div>
-        </div>
-
-        <div className="reveal-in grid gap-4 [--index:1] lg:self-center">
-          {rails.map((rail, index) => {
-            const Icon = rail.icon;
-            return (
-              <Link
-                key={rail.href}
-                className={`rail-choice group relative overflow-hidden rounded-[34px] p-5 transition duration-300 hover:-translate-y-1 active:translate-y-0 ${rail.className}`}
-                href={rail.href}
-                style={{ "--index": index } as CSSProperties}
-              >
-                <span className="rail-choice-lines" aria-hidden="true" />
-                <span className="relative flex min-h-[218px] flex-col justify-between gap-6">
-                  <span className="flex items-start justify-between gap-4">
-                    <span>
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs uppercase tracking-[0.18em] text-[#687064]">{rail.label}</span>
-                        <span className="rounded-full bg-[#171714]/[0.06] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#687064]">
-                          {rail.meta}
-                        </span>
-                      </span>
-                      <span className="mt-3 block max-w-[12ch] text-[2.45rem] font-semibold leading-[0.94] tracking-[-0.05em] text-[#171714] md:text-[3rem]">
-                        {rail.title}
-                      </span>
-                    </span>
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#171714] text-[#f8f6ef] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] transition duration-300 group-hover:scale-105">
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                  </span>
-                  <span className="grid gap-5 md:grid-cols-[1fr_auto] md:items-end">
-                    <span className="max-w-[48ch] text-sm leading-6 text-[#555a52]">{rail.copy}</span>
-                    <span className="inline-flex items-center justify-center gap-2 rounded-full bg-white/65 px-4 py-3 text-sm font-semibold text-[#171714] shadow-[inset_0_1px_0_rgba(255,255,255,0.82)] backdrop-blur">
-                      {rail.cta}
-                      <ArrowUpRight className="h-4 w-4 transition duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
-                    </span>
-                  </span>
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+      <RailField />
+      <nav aria-label="Choose a network" className={styles.routes}>
+        {rails.map((rail, i) => (
+          <Link key={rail.id} href={"/" + rail.id} style={{ color: rail.color }}>
+            <span className={styles.meta}>
+              0{i + 1} &nbsp; / &nbsp; {rail.network} &nbsp; · &nbsp; {rail.asset}
+            </span>
+            <span className={styles.title}>
+              {rail.name}
+              <ArrowUpRight aria-hidden="true" />
+            </span>
+            <span className={styles.copy}>{rail.copy}</span>
+          </Link>
+        ))}
+      </nav>
     </main>
   );
 }
